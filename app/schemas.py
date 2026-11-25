@@ -1,0 +1,145 @@
+from datetime import datetime
+from decimal import Decimal
+from pydantic import BaseModel, EmailStr, Field
+from typing import Optional
+from app.models import Role, VendorStatus, OrderStatus
+
+class UserCreate(BaseModel):
+    full_name: str = Field(min_length=2,max_length=120)
+    email: EmailStr
+    phone: Optional[str] = None
+    password: str = Field(min_length=8,max_length=128)
+    role: Role = Role.CUSTOMER
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+class Login(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserOut(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    phone: Optional[str]
+    role: Role
+    is_active: bool
+    model_config={"from_attributes":True}
+
+class AddressCreate(BaseModel):
+    label: str="Home"
+    recipient_name: str
+    phone: str
+    line1: str
+    city: str
+    state: str
+    postal_code: Optional[str]=None
+    is_default: bool=False
+
+class AddressOut(AddressCreate):
+    id: int
+    model_config={"from_attributes":True}
+
+class VendorCreate(BaseModel):
+    business_name: str
+    slug: str
+    description: str=""
+    logo_url: Optional[str]=None
+    banner_url: Optional[str]=None
+    location: Optional[str]=None
+    phone: Optional[str]=None
+    email: Optional[str]=None
+
+class VendorOut(BaseModel):
+    id:int
+    business_name:str
+    slug:str
+    description:str
+    logo_url:Optional[str]
+    banner_url:Optional[str]
+    location:Optional[str]
+    phone:Optional[str]
+    rating:float
+    status:VendorStatus
+    model_config={"from_attributes":True}
+
+class CategoryOut(BaseModel):
+    id:int
+    name:str
+    slug:str
+    model_config={"from_attributes":True}
+
+class ProductCreate(BaseModel):
+    category_id:int
+    name:str
+    description:str=""
+    price:Decimal=Field(gt=0)
+    stock_quantity:int=Field(ge=0)
+    is_active:bool=True
+
+class ProductOut(BaseModel):
+    id:int
+    name:str
+    slug:str
+    description:str
+    price:Decimal
+    stock_quantity:int
+    is_active:bool
+    rating:float
+    category:CategoryOut
+    vendor:VendorOut
+    images:list[dict]=[]
+    model_config={"from_attributes":True}
+
+class CartItemCreate(BaseModel):
+    product_id:int
+    quantity:int=Field(ge=1)
+
+class CartItemOut(BaseModel):
+    id:int
+    quantity:int
+    product:ProductOut
+    model_config={"from_attributes":True}
+
+class CheckoutCreate(BaseModel):
+    address_id:int
+    payment_method:str="paystack"
+
+class OrderItemOut(BaseModel):
+    id:int
+    vendor_id:int
+    product_id:int
+    quantity:int
+    unit_price:Decimal
+    line_total:Decimal
+    model_config={"from_attributes":True}
+
+class OrderOut(BaseModel):
+    id:int
+    order_number:str
+    status:OrderStatus
+    subtotal:Decimal
+    delivery_fee:Decimal
+    total:Decimal
+    payment_method:str
+    created_at:datetime
+    items:list[OrderItemOut]=[]
+    model_config={"from_attributes":True}
+
+class StatusUpdate(BaseModel):
+    status:OrderStatus
+
+class ReviewCreate(BaseModel):
+    rating:int=Field(ge=1,le=5)
+    comment:Optional[str]=None
+
+class ReviewOut(BaseModel):
+    id:int
+    user_id:int
+    product_id:int
+    rating:int
+    comment:Optional[str]
+    created_at:datetime
+    model_config={"from_attributes":True}
