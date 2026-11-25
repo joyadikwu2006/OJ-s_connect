@@ -1,7 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    app_name: str = "MarketHub"
+    app_name: str = "OJ's Connect"
     secret_key: str = "local-development-only-change-me"
     access_token_expire_minutes: int = 60
     database_url: str = "sqlite:///./marketplace.db"
