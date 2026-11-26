@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional
+from typing import Optional, Literal
 from app.models import Role, VendorStatus, OrderStatus
 
 class UserCreate(BaseModel):
@@ -9,7 +9,6 @@ class UserCreate(BaseModel):
     email: EmailStr
     phone: Optional[str] = None
     password: str = Field(min_length=8,max_length=128)
-    role: Role = Role.CUSTOMER
 
 class Token(BaseModel):
     access_token: str
@@ -105,7 +104,7 @@ class CartItemOut(BaseModel):
 
 class CheckoutCreate(BaseModel):
     address_id:int
-    payment_method:str="paystack"
+    payment_method:Literal["paystack","flutterwave"]="paystack"
 
 class OrderItemOut(BaseModel):
     id:int
@@ -126,6 +125,7 @@ class OrderOut(BaseModel):
     payment_method:str
     created_at:datetime
     items:list[OrderItemOut]=[]
+    payment_authorization_url:Optional[str]=None
     model_config={"from_attributes":True}
 
 class StatusUpdate(BaseModel):

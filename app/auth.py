@@ -28,9 +28,12 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         user_id = payload.get("sub")
         if user_id is None:
             raise credentials_error
-    except JWTError:
+        user_id = int(user_id)
+        if user_id <= 0:
+            raise credentials_error
+    except (JWTError, TypeError, ValueError):
         raise credentials_error
-    user = db.get(User, int(user_id))
+    user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise credentials_error
     return user

@@ -18,6 +18,8 @@ def users(db:Session=Depends(get_db),admin=Depends(require_roles(Role.ADMIN))):
 def deactivate_user(user_id:int,is_active:bool,db:Session=Depends(get_db),admin=Depends(require_roles(Role.ADMIN))):
     u=db.get(User,user_id)
     if not u: raise HTTPException(404,"User not found")
+    if u.id == admin.id:
+        raise HTTPException(400,"Administrators cannot deactivate themselves")
     u.is_active=is_active;db.commit();return {"id":u.id,"is_active":u.is_active}
 
 @router.get("/vendors")

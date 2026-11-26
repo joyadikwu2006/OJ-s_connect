@@ -7,6 +7,9 @@ from app.database import get_db
 from app.models import Category, Vendor, Product, ProductImage, Cart, CartItem, Address, Order, OrderItem, Review, Payment, VendorStatus, Role, OrderStatus, PaymentStatus
 from app.schemas import *
 from app.auth import get_current_user, require_roles
+import httpx
+import uuid
+from app.config import settings
 
 router = APIRouter(prefix="/api", tags=["marketplace"])
 
@@ -24,14 +27,12 @@ def create_category(name:str, db:Session=Depends(get_db), admin=Depends(require_
     cat=Category(name=name.strip(),slug=slugify(name)); db.add(cat); db.commit(); db.refresh(cat); return cat
 
 @router.get("/vendors", response_model=list[VendorOut])
-def vendors(db:Session=Depends(get_db), status:VendorStatus|None=None):
-    q=db.query(Vendor)
-    if status: q=q.filter(Vendor.status==status)
-    return q.all()
+def vendors(db:Session=Depends(get_db)):
+    return db.query(Vendor).filter(Vendor.status==VendorStatus.APPROVED).all()
 
 @router.get("/vendors/{slug}", response_model=VendorOut)
 def vendor(slug:str,db:Session=Depends(get_db)):
-    v=db.query(Vendor).filter(Vendor.slug==slug).first()
+    v=db.query(Vendor).filter(Vendor.slug==slug, Vendor.status==VendorStatus.APPROVED).first()
     if not v: raise HTTPException(404,"Store not found")
     return v
 
@@ -53,7 +54,7 @@ def update_vendor(payload:VendorCreate,db:Session=Depends(get_db),user=Depends(r
 
 @router.get("/products", response_model=list[ProductOut])
 def products(q:str|None=None,category_id:int|None=None,vendor_id:int|None=None,db:Session=Depends(get_db)):
-    query=db.query(Product).filter(Product.is_active==True)
+    query=db.query(Product).join(Vendor, Product.vendor_id==Vendor.id).filter(Product.is_active==True, Vendor.status==VendorStatus.APPROVED)
     if q: query=query.filter(or_(Product.name.ilike(f"%{q}%"),Product.description.ilike(f"%{q}%")))
     if category_id: query=query.filter(Product.category_id==category_id)
     if vendor_id: query=query.filter(Product.vendor_id==vendor_id)
@@ -61,8 +62,8 @@ def products(q:str|None=None,category_id:int|None=None,vendor_id:int|None=None,d
 
 @router.get("/products/{product_id}", response_model=ProductOut)
 def product(product_id:int,db:Session=Depends(get_db)):
-    p=db.get(Product,product_id)
-    if not p or not p.is_active: raise HTTPException(404,"Product not found")
+    p=db.query(Product).join(Vendor, Product.vendor_id==Vendor.id).filter(Product.id==product_id,Product.is_active==True,Vendor.status==VendorStatus.APPROVED).first()
+    if not p: raise HTTPException(404,"Product not found")
     return p
 
 @router.post("/products", response_model=ProductOut)
@@ -77,6 +78,7 @@ def edit_product(product_id:int,payload:ProductCreate,db:Session=Depends(get_db)
     p=db.get(Product,product_id)
     if not p: raise HTTPException(404,"Product not found")
     if not user.vendor or p.vendor_id!=user.vendor.id: raise HTTPException(403,"This product belongs to another store")
+    if user.vendor.status!=VendorStatus.APPROVED: raise HTTPException(403,"Store must be approved before editing products")
     for k,val in payload.model_dump().items(): setattr(p,k,val)
     p.slug=slugify(payload.name);db.commit();db.refresh(p);return p
 
@@ -85,7 +87,8 @@ def delete_product(product_id:int,db:Session=Depends(get_db),user=Depends(requir
     p=db.get(Product,product_id)
     if not p: raise HTTPException(404,"Product not found")
     if not user.vendor or p.vendor_id!=user.vendor.id: raise HTTPException(403,"This product belongs to another store")
-    db.delete(p);db.commit();return {"deleted":True}
+    if user.vendor.status!=VendorStatus.APPROVED: raise HTTPException(403,"Store must be approved before deactivating products")
+    p.is_active=False;db.commit();db.refresh(p);return {"deleted":True}
 
 @router.get("/cart")
 def cart(db:Session=Depends(get_db),user=Depends(require_roles(Role.CUSTOMER))):
@@ -95,7 +98,10 @@ def cart(db:Session=Depends(get_db),user=Depends(require_roles(Role.CUSTOMER))):
 @router.post("/cart/items")
 def add_cart(payload:CartItemCreate,db:Session=Depends(get_db),user=Depends(require_roles(Role.CUSTOMER))):
     p=db.get(Product,payload.product_id)
-    if not p or not p.is_active: raise HTTPException(404,"Product not found")
+    if not p or not p.is_active:
+        raise HTTPException(404,"Product not found")
+    if p.vendor.status != VendorStatus.APPROVED:
+        raise HTTPException(400,"Product is unavailable")
     if payload.quantity>p.stock_quantity: raise HTTPException(400,"Requested quantity exceeds available stock")
     c=_cart_for(user.id,db); item=next((x for x in c.items if x.product_id==p.id),None)
     if item:
@@ -127,37 +133,106 @@ def checkout(payload:CheckoutCreate,db:Session=Depends(get_db),user=Depends(requ
     if not cart.items: raise HTTPException(400,"Cart is empty")
     address=db.get(Address,payload.address_id)
     if not address or address.user_id!=user.id: raise HTTPException(404,"Address not found")
+
     subtotal=Decimal("0")
+    locked_items=[]
     for item in cart.items:
-        if not item.product.is_active: raise HTTPException(400,f"{item.product.name} is unavailable")
-        if item.quantity>item.product.stock_quantity: raise HTTPException(400,f"{item.product.name} has insufficient stock")
-        subtotal+=Decimal(str(item.product.price))*item.quantity
-    import uuid
+        product=db.query(Product).with_for_update().filter(Product.id==item.product_id).first()
+        if not product or not product.is_active:
+            db.rollback(); raise HTTPException(400,f"A product is unavailable")
+        if product.vendor.status != VendorStatus.APPROVED:
+            db.rollback(); raise HTTPException(400,f"{product.name} is unavailable")
+        if item.quantity>product.stock_quantity:
+            db.rollback(); raise HTTPException(400,f"{product.name} has insufficient stock")
+        subtotal+=Decimal(str(product.price))*item.quantity
+        locked_items.append((item,product))
+
     order=Order(order_number="MH-"+uuid.uuid4().hex[:10].upper(),customer_id=user.id,address_id=address.id,status=OrderStatus.PENDING,subtotal=subtotal,delivery_fee=Decimal("0"),total=subtotal,payment_method=payload.payment_method)
-    db.add(order);db.flush()
-    for item in cart.items:
-        line=Decimal(str(item.product.price))*item.quantity
-        db.add(OrderItem(order_id=order.id,vendor_id=item.product.vendor_id,product_id=item.product_id,quantity=item.quantity,unit_price=item.product.price,line_total=line))
-        item.product.stock_quantity-=item.quantity
-    db.delete(cart);db.commit();db.refresh(order)
-    db.add(Payment(order_id=order.id,provider=payload.payment_method,amount=order.total,status=PaymentStatus.INITIATED));db.commit()
-    return order
+    db.add(order); db.flush()
+
+    for item,product in locked_items:
+        line=Decimal(str(product.price))*item.quantity
+        db.add(OrderItem(order_id=order.id,vendor_id=product.vendor_id,product_id=product.id,quantity=item.quantity,unit_price=product.price,line_total=line))
+        product.stock_quantity-=item.quantity
+
+    reference=order.order_number
+    authorization_url=None
+    try:
+        if payload.payment_method=="paystack":
+            if not settings.paystack_secret_key:
+                db.rollback(); raise HTTPException(503,"Paystack secret key is not configured")
+            response=httpx.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":"Bearer "+settings.paystack_secret_key},json={"email":user.email,"amount":int(order.total*100),"reference":reference,"currency":"NGN","callback_url":settings.base_url+"/api/payments/verify/paystack/"+reference},timeout=15)
+            data=response.json()
+            if response.status_code!=200 or not data.get("status"):
+                db.rollback(); raise HTTPException(502,"Could not initialize Paystack payment")
+            authorization_url=data.get("data",{}).get("authorization_url")
+        else:
+            if not settings.flutterwave_secret_key:
+                db.rollback(); raise HTTPException(503,"Flutterwave secret key is not configured")
+            response=httpx.post("https://api.flutterwave.com/v3/payments",headers={"Authorization":"Bearer "+settings.flutterwave_secret_key},json={"tx_ref":reference,"amount":str(order.total),"currency":"NGN","redirect_url":settings.base_url+"/api/payments/verify/flutterwave/"+reference,"customer":{"email":user.email,"name":user.full_name}},timeout=15)
+            data=response.json()
+            if response.status_code!=200 or data.get("status")!="success":
+                db.rollback(); raise HTTPException(502,"Could not initialize Flutterwave payment")
+            authorization_url=data.get("data",{}).get("link")
+    except httpx.HTTPError:
+        db.rollback(); raise HTTPException(502,"Payment provider unavailable")
+
+    if not authorization_url:
+        db.rollback(); raise HTTPException(502,"Payment provider did not return an authorization URL")
+
+    payment=Payment(order_id=order.id,provider=payload.payment_method,provider_reference=reference,amount=order.total,status=PaymentStatus.PENDING,authorization_url=authorization_url)
+    db.add(payment)
+    db.delete(cart)
+    db.commit(); db.refresh(order)
+    return {
+        "id":order.id,"order_number":order.order_number,"status":order.status,"subtotal":order.subtotal,
+        "delivery_fee":order.delivery_fee,"total":order.total,"payment_method":order.payment_method,
+        "created_at":order.created_at,"items":order.items,"payment_authorization_url":authorization_url
+    }
 
 @router.get("/orders", response_model=list[OrderOut])
 def customer_orders(db:Session=Depends(get_db),user=Depends(require_roles(Role.CUSTOMER))): return db.query(Order).filter(Order.customer_id==user.id).order_by(Order.created_at.desc()).all()
 
-@router.get("/vendor/orders", response_model=list[OrderOut])
+@router.get("/vendor/orders")
 def vendor_orders(db:Session=Depends(get_db),user=Depends(require_roles(Role.VENDOR))):
     if not user.vendor: return []
     ids=[row[0] for row in db.query(OrderItem.order_id).filter(OrderItem.vendor_id==user.vendor.id).distinct().all()]
-    return db.query(Order).filter(Order.id.in_(ids)).order_by(Order.created_at.desc()).all()
+    orders=db.query(Order).filter(Order.id.in_(ids)).order_by(Order.created_at.desc()).all()
+    result=[]
+    for order in orders:
+        own_items=[item for item in order.items if item.vendor_id==user.vendor.id]
+        result.append({
+            "id":order.id,"order_number":order.order_number,"status":order.status,
+            "subtotal":order.subtotal,"delivery_fee":order.delivery_fee,"total":order.total,
+            "payment_method":order.payment_method,"created_at":order.created_at,
+            "items":own_items
+        })
+    return result
 
 @router.patch("/orders/{order_id}/status", response_model=OrderOut)
 def vendor_status(order_id:int,payload:StatusUpdate,db:Session=Depends(get_db),user=Depends(require_roles(Role.VENDOR,Role.ADMIN))):
     order=db.get(Order,order_id)
     if not order: raise HTTPException(404,"Order not found")
+
     if user.role==Role.VENDOR:
-        if not user.vendor or not db.query(OrderItem).filter(OrderItem.order_id==order.id,OrderItem.vendor_id==user.vendor.id).first(): raise HTTPException(403,"This order is not assigned to your store")
+        if not user.vendor or user.vendor.status!=VendorStatus.APPROVED:
+            raise HTTPException(403,"Store must be approved before updating orders")
+        if not db.query(OrderItem).filter(OrderItem.order_id==order.id,OrderItem.vendor_id==user.vendor.id).first():
+            raise HTTPException(403,"This order is not assigned to your store")
+        vendor_count=db.query(OrderItem.vendor_id).filter(OrderItem.order_id==order.id).distinct().count()
+        if vendor_count>1:
+            raise HTTPException(400,"Vendors cannot update mixed-vendor orders")
+        if not db.query(Payment).filter(Payment.order_id==order.id,Payment.status==PaymentStatus.VERIFIED).first():
+            raise HTTPException(400,"Order has no verified payment")
+
+    allowed_transitions={
+        OrderStatus.CONFIRMED:OrderStatus.PROCESSING,
+        OrderStatus.PROCESSING:OrderStatus.SHIPPED,
+        OrderStatus.SHIPPED:OrderStatus.DELIVERED,
+    }
+    if allowed_transitions.get(order.status)!=payload.status:
+        raise HTTPException(400,"Invalid order status transition")
+
     order.status=payload.status;db.commit();db.refresh(order);return order
 
 @router.post("/products/{product_id}/reviews", response_model=ReviewOut)

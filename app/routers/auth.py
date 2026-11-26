@@ -9,11 +9,9 @@ router = APIRouter(prefix="/api/auth", tags=["authentication"])
 
 @router.post("/register", response_model=UserOut, status_code=201)
 def register(payload: UserCreate, db: Session = Depends(get_db)):
-    if payload.role == Role.ADMIN:
-        raise HTTPException(400, "Administrator accounts cannot be created through public registration")
     if db.query(User).filter(User.email == payload.email.lower()).first():
         raise HTTPException(409, "An account with this email already exists")
-    user = User(full_name=payload.full_name.strip(), email=payload.email.lower(), phone=payload.phone, role=payload.role, hashed_password=hash_password(payload.password))
+    user = User(full_name=payload.full_name.strip(), email=payload.email.lower(), phone=payload.phone, role=Role.CUSTOMER, hashed_password=hash_password(payload.password))
     db.add(user); db.commit(); db.refresh(user)
     return user
 
