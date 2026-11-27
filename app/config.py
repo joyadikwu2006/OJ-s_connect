@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     flutterwave_secret_key: str = ""
     base_url: str = "http://localhost:8000"
     environment: str = "development"
+    delivery_fee: float = 0.0
+    max_upload_limit: int = 5
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

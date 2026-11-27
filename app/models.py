@@ -185,3 +185,34 @@ class Review(Base):
     __table_args__ = (UniqueConstraint("user_id", "product_id", name="uq_user_product_review"),)
     user = relationship("User", back_populates="reviews")
     product = relationship("Product", back_populates="reviews")
+
+class VendorReview(Base):
+    __tablename__ = "vendor_reviews"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    vendor_id = Column(Integer, ForeignKey("vendors.id", ondelete="CASCADE"), nullable=False)
+    rating = Column(Integer, nullable=False)
+    comment = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    __table_args__ = (UniqueConstraint("user_id", "vendor_id", name="uq_user_vendor_review"),)
+
+class ReportStatus(str, Enum):
+    OPEN = "open"
+    INVESTIGATING = "investigating"
+    RESOLVED = "resolved"
+
+class Report(Base):
+    __tablename__ = "reports"
+    id = Column(Integer, primary_key=True)
+    reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    target_type = Column(String(30), nullable=False)
+    target_id = Column(Integer, nullable=False)
+    reason = Column(Text, nullable=False)
+    status = Column(SQLEnum(ReportStatus), default=ReportStatus.OPEN, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+class PlatformSetting(Base):
+    __tablename__ = "platform_settings"
+    id = Column(Integer, primary_key=True)
+    key = Column(String(100), unique=True, nullable=False)
+    value = Column(Text, nullable=False)

@@ -143,3 +143,25 @@ class ReviewOut(BaseModel):
     comment:Optional[str]
     created_at:datetime
     model_config={"from_attributes":True}
+
+class VendorRegistration(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    phone: Optional[str] = None
+    password: str = Field(min_length=8, max_length=128)
+
+
+class VendorReviewCreate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: Optional[str] = None
+
+
+class ReportCreate(BaseModel):
+    target_type: Literal["vendor", "product"]
+    target_id: int = Field(gt=0)
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+class PlatformSettingOut(BaseModel):
+    key: str
+    value: str

@@ -25,3 +25,11 @@ def login(payload: Login, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
     return user
+
+@router.post("/register/vendor", response_model=UserOut, status_code=201)
+def register_vendor(payload: UserCreate, db: Session = Depends(get_db)):
+    if db.query(User).filter(User.email == payload.email.lower()).first():
+        raise HTTPException(409, "An account with this email already exists")
+    user = User(full_name=payload.full_name.strip(), email=payload.email.lower(), phone=payload.phone, role=Role.VENDOR, hashed_password=hash_password(payload.password))
+    db.add(user); db.commit(); db.refresh(user)
+    return user

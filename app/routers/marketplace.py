@@ -1,6 +1,6 @@
 from decimal import Decimal
 from slugify import slugify
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -10,6 +10,8 @@ from app.auth import get_current_user, require_roles
 import httpx
 import uuid
 from app.config import settings
+from pathlib import Path
+from app.models import VendorReview, Report
 
 router = APIRouter(prefix="/api", tags=["marketplace"])
 
@@ -147,8 +149,20 @@ def checkout(payload:CheckoutCreate,db:Session=Depends(get_db),user=Depends(requ
         subtotal+=Decimal(str(product.price))*item.quantity
         locked_items.append((item,product))
 
-    order=Order(order_number="MH-"+uuid.uuid4().hex[:10].upper(),customer_id=user.id,address_id=address.id,status=OrderStatus.PENDING,subtotal=subtotal,delivery_fee=Decimal("0"),total=subtotal,payment_method=payload.payment_method)
-    db.add(order); db.flush()
+    delivery_fee = Decimal(str(settings.delivery_fee))
+    total = subtotal + delivery_fee
+    order = Order(
+        order_number="MH-" + uuid.uuid4().hex[:10].upper(),
+        customer_id=user.id,
+        address_id=address.id,
+        status=OrderStatus.PENDING,
+        subtotal=subtotal,
+        delivery_fee=delivery_fee,
+        total=total,
+        payment_method=payload.payment_method,
+    )
+    db.add(order)
+    db.flush()
 
     for item,product in locked_items:
         line=Decimal(str(product.price))*item.quantity
@@ -243,3 +257,112 @@ def review(product_id:int,payload:ReviewCreate,db:Session=Depends(get_db),user=D
     if existing: raise HTTPException(409,"You have already reviewed this product")
     r=Review(user_id=user.id,product_id=product_id,**payload.model_dump());db.add(r);db.commit();db.refresh(r)
     product=db.get(Product,product_id);reviews=db.query(Review).filter(Review.product_id==product_id).all();product.rating=sum(x.rating for x in reviews)/len(reviews);db.commit();return r
+
+@router.get("/vendors/{slug}/reviews")
+def vendor_reviews(slug: str, db: Session = Depends(get_db)):
+    vendor = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == VendorStatus.APPROVED).first()
+    if not vendor:
+        raise HTTPException(404, "Store not found")
+    reviews = db.query(VendorReview).filter(VendorReview.vendor_id == vendor.id).all()
+    return {"average": round(sum(r.rating for r in reviews) / len(reviews), 1) if reviews else 0.0,
+            "count": len(reviews),
+            "items": [{"id": r.id, "user_id": r.user_id, "rating": r.rating,
+                       "comment": r.comment, "created_at": r.created_at} for r in reviews]}
+
+
+@router.post("/vendors/{slug}/reviews")
+def add_vendor_review(slug: str, payload: VendorReviewCreate,
+                      db: Session = Depends(get_db),
+                      user=Depends(require_roles(Role.CUSTOMER))):
+    vendor = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == VendorStatus.APPROVED).first()
+    if not vendor:
+        raise HTTPException(404, "Store not found")
+    purchased = db.query(OrderItem).join(Order).filter(
+        OrderItem.vendor_id == vendor.id,
+        Order.customer_id == user.id,
+        Order.status == OrderStatus.DELIVERED,
+    ).first()
+    if not purchased:
+        raise HTTPException(403, "You can review a store only after receiving an order")
+    existing = db.query(VendorReview).filter(VendorReview.user_id == user.id,
+                                             VendorReview.vendor_id == vendor.id).first()
+    if existing:
+        raise HTTPException(409, "You have already reviewed this store")
+    review = VendorReview(user_id=user.id, vendor_id=vendor.id, **payload.model_dump())
+    db.add(review)
+    db.flush()
+    vendor_reviews = db.query(VendorReview).filter(VendorReview.vendor_id == vendor.id).all()
+    vendor.rating = sum(r.rating for r in vendor_reviews) / len(vendor_reviews)
+    db.commit()
+    db.refresh(review)
+    return review
+
+
+@router.post("/reports")
+def create_report(payload: ReportCreate, db: Session = Depends(get_db),
+                 user=Depends(get_current_user)):
+    if payload.target_type == "vendor":
+        target = db.get(Vendor, payload.target_id)
+    else:
+        target = db.get(Product, payload.target_id)
+    if not target:
+        raise HTTPException(404, "Reported item not found")
+    report = Report(reporter_id=user.id, **payload.model_dump())
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return {"id": report.id, "status": report.status.value,
+            "created_at": report.created_at}
+
+
+@router.get("/vendor/dashboard")
+def vendor_dashboard(db: Session = Depends(get_db),
+                    user=Depends(require_roles(Role.VENDOR))):
+    if not user.vendor:
+        return {"vendor": None, "products": 0, "active_products": 0,
+                "orders": 0, "revenue": 0.0}
+    vendor = user.vendor
+    order_ids = [row[0] for row in db.query(OrderItem.order_id)
+                 .filter(OrderItem.vendor_id == vendor.id).distinct().all()]
+    orders = db.query(Order).filter(Order.id.in_(order_ids)).all() if order_ids else []
+    revenue = sum((Decimal(str(order.total)) for order in orders
+                   if order.status == OrderStatus.DELIVERED), Decimal("0"))
+    return {"vendor": {"id": vendor.id, "business_name": vendor.business_name,
+                       "status": vendor.status.value, "rating": vendor.rating},
+            "products": db.query(Product).filter(Product.vendor_id == vendor.id).count(),
+            "active_products": db.query(Product).filter(Product.vendor_id == vendor.id,
+                                                         Product.is_active.is_(True)).count(),
+            "orders": len(orders), "revenue": float(revenue)}
+
+
+@router.post("/products/{product_id}/images")
+def upload_product_image(product_id: int, file: UploadFile = File(...),
+                         db: Session = Depends(get_db),
+                         user=Depends(require_roles(Role.VENDOR))):
+    product = db.get(Product, product_id)
+    if not product:
+        raise HTTPException(404, "Product not found")
+    if not user.vendor or product.vendor_id != user.vendor.id:
+        raise HTTPException(403, "This product belongs to another store")
+    if not file.filename:
+        raise HTTPException(400, "A file name is required")
+    suffix = Path(file.filename).suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(400, "Only JPG, PNG, and WebP images are allowed")
+    content = file.file.read(settings.max_upload_limit * 1024 * 1024 + 1)
+    if len(content) > settings.max_upload_limit * 1024 * 1024:
+        raise HTTPException(413, "Image exceeds the upload size limit")
+
+    upload_dir = Path("app/static/uploads")
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    import uuid as uuid_module
+    filename = f"{uuid_module.uuid4().hex}{suffix}"
+    (upload_dir / filename).write_bytes(content)
+    image = ProductImage(product_id=product.id,
+                         image_url=f"/static/uploads/{filename}",
+                         is_primary=not bool(product.images))
+    db.add(image)
+    db.commit()
+    db.refresh(image)
+    return {"id": image.id, "image_url": image.image_url,
+            "is_primary": image.is_primary}

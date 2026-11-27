@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }} | OJ's Connect{% endblock %}
+{% block content %}
+<section class="product-detail">
+  <div class="section-shell"><nav class="breadcrumbs"><a href="/shop">Shop</a><span>/</span><span>{{ product.category.name }}</span><span>/</span><strong>{{ product.name }}</strong></nav>
+    <div class="product-detail-grid">
+      <div class="detail-gallery">{% if product.images %}<img src="{{ product.images[0].image_url }}" alt="{{ product.name }}">{% else %}<span class="product-placeholder large-placeholder">{{ product.name[:1] }}</span>{% endif %}</div>
+      <div class="detail-info"><p class="product-store">Sold by <a href="/store/{{ product.vendor.slug }}">{{ product.vendor.business_name }}</a></p><h1>{{ product.name }}</h1><div class="detail-rating"><strong>★ {{ "%.1f"|format(product.rating) }}</strong><span>{{ product.stock_quantity }} in stock</span></div><p class="detail-price">₦{{ "{:,.2f}".format(product.price) }}</p><p class="detail-description">{{ product.description or "No description has been provided for this product." }}</p><div class="detail-actions"><label>Quantity <input id="detail-quantity" type="number" min="1" max="{{ product.stock_quantity }}" value="1"></label><button class="button button-primary" id="detail-add-cart" type="button" data-product-id="{{ product.id }}" {% if product.stock_quantity < 1 %}disabled{% endif %}>Add to cart</button></div></div>
+    </div>
+  </div>
+</section>
+{% if related %}<section class="section"><div class="section-shell"><div class="section-heading"><div><p class="eyebrow dark">You may also like</p><h2>Related products</h2></div></div><div class="product-grid catalog-grid">{% for item in related %}<article class="product-card"><a class="product-image" href="/products/{{ item.id }}">{% if item.images %}<img src="{{ item.images[0].image_url }}" alt="{{ item.name }}">{% else %}<span class="product-placeholder">{{ item.name[:1] }}</span>{% endif %}</a><div class="product-card-body"><p class="product-store">{{ item.vendor.business_name }}</p><h3><a href="/products/{{ item.id }}">{{ item.name }}</a></h3><div class="product-bottom"><strong>₦{{ "{:,.2f}".format(item.price) }}</strong><span>★ {{ "%.1f"|format(item.rating) }}</span></div></div></article>{% endfor %}</div></div></section>{% endif %}
+{% endblock %}
