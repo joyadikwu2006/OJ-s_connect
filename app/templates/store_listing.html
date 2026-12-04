@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Stores | OJ's Connect{% endblock %}
+{% block content %}
+<section class="catalog">
+  <div class="section-shell">
+    <div class="catalog-heading">
+      <div><p class="eyebrow dark">Independent businesses</p><h1>Discover stores</h1></div>
+      <span>{{ vendors|length }} store{% if vendors|length != 1 %}s{% endif %}</span>
+    </div>
+    {% if vendors %}
+    <div class="vendor-grid">
+      {% for vendor in vendors %}
+      <article class="vendor-card">
+        <div class="vendor-cover">
+          {% if vendor.logo_url %}<img src="{{ vendor.logo_url }}" alt="{{ vendor.business_name }} logo">
+          {% else %}<span class="vendor-initial">{{ vendor.business_name[:1] }}</span>{% endif %}
+        </div>
+        <div class="vendor-card-body">
+          <h2>{{ vendor.business_name }}</h2>
+          <p>{{ vendor.location or "Independent marketplace vendor" }}</p>
+          <div class="vendor-meta"><span>★ {{ "%.1f"|format(vendor.rating) }}</span><a href="/store/{{ vendor.slug }}">Visit store</a></div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state large"><h2>No stores yet</h2><p>Approved businesses will appear here.</p></div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

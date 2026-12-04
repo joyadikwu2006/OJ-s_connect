@@ -24,8 +24,22 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secret(self):
-        if self.environment.lower() == "production" and self.secret_key == "local-development-only-change-me":
-            raise ValueError("A strong SECRET_KEY is required in production")
+        if self.environment.lower() == "production":
+            if self.secret_key == "local-development-only-change-me" or len(self.secret_key) < 32:
+                raise ValueError("Production SECRET_KEY must contain at least 32 characters")
+            if not self.base_url.lower().startswith("https://"):
+                raise ValueError("Production BASE_URL must use HTTPS")
+            if not self.database_url.startswith("postgresql+psycopg://"):
+                raise ValueError("Production DATABASE_URL must use PostgreSQL with the psycopg driver")
+            if not self.paystack_secret_key and not self.flutterwave_secret_key:
+                raise ValueError("Configure at least one production payment provider secret")
+            origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+            if not origins or "*" in origins:
+                raise ValueError("Production CORS_ORIGINS must list explicit trusted origins")
+            if any("localhost" in origin or "127.0.0.1" in origin for origin in origins):
+                raise ValueError("Production CORS_ORIGINS must not include local development origins")
+            if any(not origin.lower().startswith("https://") for origin in origins):
+                raise ValueError("Production CORS_ORIGINS must use HTTPS")
         return self
 
 settings = Settings()

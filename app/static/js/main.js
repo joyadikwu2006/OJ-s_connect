@@ -81,6 +81,19 @@ function money(value) {
   return `₦${Number(value || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+function safeImageURL(value) {
+  try {
+    const url = new URL(value, window.location.origin);
+    return ["http:", "https:"].includes(url.protocol) ? escapeHTML(url.href) : "";
+  } catch (_) { return ""; }
+}
+
 document.querySelectorAll(".add-cart-button, #detail-add-cart").forEach(button => {
   button.addEventListener("click", async () => {
     if (!API.token()) { window.location.href = "/auth"; return; }
@@ -103,13 +116,18 @@ if (authTabs.length) {
     document.querySelector("#register-form").hidden = tab.dataset.authTab !== "register";
   }));
 
+  if (window.location.pathname === "/register") {
+    document.querySelector('[data-auth-tab="register"]')?.click();
+  }
+
   document.querySelector("#login-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
       const data = await API.request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(form)) });
       localStorage.setItem("oj_token", data.access_token);
-      window.location.href = "/account";
+      const user = await API.request("/api/auth/me");
+      window.location.href = user.role === "admin" ? "/admin" : user.role === "vendor" ? "/vendor" : "/account";
     } catch (error) { document.querySelector("#auth-message").textContent = error.message; }
   });
 
@@ -135,11 +153,11 @@ async function renderCart() {
     const cart = await API.request("/api/cart");
     if (!cart.items.length) { container.innerHTML = '<div class="empty-state large"><h2>Your cart is empty</h2><p>Explore the marketplace to find something you will love.</p><a class="button button-primary" href="/shop">Start shopping</a></div>'; document.querySelector("#checkout-button").disabled = true; return; }
     let subtotal = 0;
-    container.innerHTML = cart.items.map(item => { subtotal += Number(item.product.price) * item.quantity; return `<article class="cart-item"><div class="cart-item-image">${item.product.images?.length ? `<img src="${item.product.images[0].image_url}" alt="${item.product.name}">` : `<span>${item.product.name[0]}</span>`}</div><div class="cart-item-info"><p>${item.product.vendor.business_name}</p><h3>${item.product.name}</h3><strong>${money(item.product.price)}</strong></div><div class="cart-controls"><button type="button" data-cart-action="decrease" data-item-id="${item.id}" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button type="button" data-cart-action="increase" data-item-id="${item.id}" aria-label="Increase quantity">+</button><button type="button" class="remove-cart" data-cart-action="remove" data-item-id="${item.id}">Remove</button></div></article>`; }).join("");
+    container.innerHTML = cart.items.map(item => { subtotal += Number(item.product.price) * item.quantity; const name = escapeHTML(item.product.name); const image = item.product.images?.[0]?.image_url; const imageURL = safeImageURL(image); return `<article class="cart-item"><div class="cart-item-image">${imageURL ? `<img src="${imageURL}" alt="${name}">` : `<span>${name.slice(0, 1)}</span>`}</div><div class="cart-item-info"><p>${escapeHTML(item.product.vendor.business_name)}</p><h3>${name}</h3><strong>${money(item.product.price)}</strong></div><div class="cart-controls"><button type="button" data-cart-action="decrease" data-item-id="${item.id}" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button type="button" data-cart-action="increase" data-item-id="${item.id}" aria-label="Increase quantity">+</button><button type="button" class="remove-cart" data-cart-action="remove" data-item-id="${item.id}">Remove</button></div></article>`; }).join("");
     document.querySelector("#cart-subtotal").textContent = money(subtotal);
     document.querySelector("#cart-total").textContent = money(subtotal);
     document.querySelector("#checkout-button").disabled = false;
-  } catch (error) { container.innerHTML = `<div class="empty-state large"><p>${error.message}</p></div>`; }
+  } catch (error) { container.innerHTML = `<div class="empty-state large"><p>${escapeHTML(error.message)}</p></div>`; }
 }
 
 async function updateCartItem(itemId, quantity) {
@@ -165,8 +183,13 @@ document.querySelector("#checkout-button")?.addEventListener("click", async () =
   try {
     const addresses = await API.request("/api/addresses");
     const select = document.querySelector("#checkout-address");
+    const paymentSelect = document.querySelector('#checkout-form select[name="payment_method"]');
+    const { methods } = await API.request("/api/payments/methods");
+    paymentSelect.innerHTML = methods.map(method => `<option value="${escapeHTML(method)}">${method === "paystack" ? "Paystack" : "Flutterwave"}</option>`).join("");
+    paymentSelect.disabled = methods.length === 0;
+    if (!methods.length) { notify("Online payment is not configured yet", "error"); return; }
     if (!addresses.length) { notify("Add a delivery address to your account first", "error"); window.location.href = "/account"; return; }
-    select.innerHTML = addresses.map(address => `<option value="${address.id}">${address.label}: ${address.line1}, ${address.city}</option>`).join("");
+    select.innerHTML = addresses.map(address => `<option value="${address.id}">${escapeHTML(address.label)}: ${escapeHTML(address.line1)}, ${escapeHTML(address.city)}</option>`).join("");
     checkoutModal.classList.add("open"); checkoutModal.setAttribute("aria-hidden", "false");
   } catch (error) { notify(error.message, "error"); }
 });
@@ -185,14 +208,131 @@ async function renderAccount() {
   if (!API.token()) { window.location.href = "/auth"; return; }
   try {
     const user = await API.request("/api/auth/me");
-    document.querySelector("#profile-details").innerHTML = `<strong>${user.full_name}</strong><span>${user.email}</span><span>${user.role}</span>`;
+    const paymentState = new URLSearchParams(window.location.search).get("payment");
+    const paymentMessage = paymentState === "verified" ? '<p class="status confirmed">Payment confirmed. Your order is being processed.</p>' : paymentState === "failed" ? '<p class="status cancelled">Payment could not be confirmed. Check your order status or contact support.</p>' : "";
+    document.querySelector("#profile-details").innerHTML = `${paymentMessage}<strong>${escapeHTML(user.full_name)}</strong><span>${escapeHTML(user.email)}</span><span>${escapeHTML(user.role)}</span>${user.role === "vendor" ? '<a class="button button-secondary dark-button" href="/vendor">Open vendor dashboard</a>' : user.role === "admin" ? '<a class="button button-secondary dark-button" href="/admin">Open admin dashboard</a>' : ""}`;
     const addresses = await API.request("/api/addresses");
-    document.querySelector("#address-list").innerHTML = addresses.length ? addresses.map(address => `<article><strong>${address.label}</strong><p>${address.recipient_name}<br>${address.line1}<br>${address.city}, ${address.state}</p></article>`).join("") : '<div class="empty-state"><p>No addresses yet.</p></div>';
+    document.querySelector("#address-list").innerHTML = addresses.length ? addresses.map(address => `<article><strong>${escapeHTML(address.label)}</strong><p>${escapeHTML(address.recipient_name)}<br>${escapeHTML(address.line1)}<br>${escapeHTML(address.city)}, ${escapeHTML(address.state)}</p></article>`).join("") : '<div class="empty-state"><p>No addresses yet.</p></div>';
     const orders = await API.request("/api/orders");
-    document.querySelector("#order-list").innerHTML = orders.length ? orders.map(order => `<article class="order-card"><div><strong>${order.order_number}</strong><span>${new Date(order.created_at).toLocaleDateString()}</span></div><span class="status ${order.status}">${order.status}</span><strong>${money(order.total)}</strong></article>`).join("") : '<div class="empty-state"><p>No orders yet.</p></div>';
+    document.querySelector("#order-list").innerHTML = orders.length ? orders.map(order => `<article class="order-card"><div><strong>${escapeHTML(order.order_number)}</strong><span>${new Date(order.created_at).toLocaleDateString()}</span></div><span class="status ${escapeHTML(order.status)}">${escapeHTML(order.status)}</span><strong>${money(order.total)}</strong></article>`).join("") : '<div class="empty-state"><p>No orders yet.</p></div>';
   } catch (error) { notify(error.message, "error"); }
 }
 renderAccount();
+
+async function initializeAdminDashboard() {
+  if (!document.querySelector(".dashboard-page") || !document.querySelector("[data-admin-tab]")) return;
+  const showError = error => notify(error.message, "error");
+  const load = async (url, target, render) => {
+    const node = document.querySelector(target);
+    if (!node) return [];
+    try { const data = await API.request(url); node.innerHTML = render(data); return data; }
+    catch (error) { node.innerHTML = `<p>${escapeHTML(error.message)}</p>`; throw error; }
+  };
+  const loadStats = () => load("/api/admin/stats", "#admin-stats", data => Object.entries(data).map(([key, value]) => `<article class="stat-card"><span>${escapeHTML(key.replaceAll("_", " "))}</span><strong>${key === "revenue" ? money(value) : escapeHTML(value)}</strong></article>`).join(""));
+  const loadUsers = () => load("/api/admin/users", "#admin-user-list", users => users.map(user => `<article class="dashboard-row"><div><strong>${escapeHTML(user.full_name)}</strong><span>${escapeHTML(user.email)} · ${escapeHTML(user.role)}</span></div><button class="button button-secondary" data-user-id="${user.id}" data-active="${user.is_active}">${user.is_active ? "Deactivate" : "Reactivate"}</button></article>`).join("") || "<p>No users yet.</p>");
+  const loadVendors = () => load("/api/admin/vendors", "#admin-vendor-list", vendors => vendors.map(vendor => `<article class="dashboard-row"><div><strong>${escapeHTML(vendor.business_name)}</strong><span>${escapeHTML(vendor.slug)} · ${escapeHTML(vendor.status)}</span></div><select data-vendor-id="${vendor.id}" aria-label="Vendor status"><option value="pending" ${vendor.status === "pending" ? "selected" : ""}>Pending</option><option value="approved" ${vendor.status === "approved" ? "selected" : ""}>Approved</option><option value="suspended" ${vendor.status === "suspended" ? "selected" : ""}>Suspended</option></select></article>`).join("") || "<p>No vendor applications yet.</p>");
+  const loadProducts = () => load("/api/admin/products", "#admin-product-list", products => products.map(product => `<article class="dashboard-row"><div><strong>${escapeHTML(product.name)}</strong><span>${escapeHTML(product.vendor)} · ${money(product.price)} · ${product.stock_quantity} in stock</span></div><button class="button button-secondary" data-admin-product-id="${product.id}" data-active="${product.is_active}">${product.is_active ? "Deactivate" : "Reactivate"}</button></article>`).join("") || "<p>No products yet.</p>");
+  const loadCategories = () => load("/api/categories", "#admin-category-list", categories => categories.map(category => `<article class="dashboard-row"><span>${escapeHTML(category.name)}</span><button class="button button-secondary" data-category-id="${category.id}">Delete</button></article>`).join("") || "<p>No categories yet.</p>");
+  const loadOrders = () => load("/api/admin/orders", "#admin-order-list", orders => orders.map(order => `<article class="dashboard-row"><div><strong>${escapeHTML(order.order_number)}</strong><span>${escapeHTML(order.status)}</span></div><strong>${money(order.total)}</strong></article>`).join("") || "<p>No orders yet.</p>");
+  const loaders = { overview: loadStats, users: loadUsers, vendors: loadVendors, products: loadProducts, categories: loadCategories, orders: loadOrders };
+  document.querySelectorAll("[data-admin-tab]").forEach(button => button.addEventListener("click", () => {
+    document.querySelectorAll("[data-admin-tab]").forEach(tab => tab.classList.toggle("active", tab === button));
+    ["overview", "users", "vendors", "products", "categories", "orders"].forEach(name => { const section = document.querySelector(`#admin-${name}`); if (section) section.hidden = name !== button.dataset.adminTab; });
+    loaders[button.dataset.adminTab]?.().catch(showError);
+  }));
+  document.querySelector("#admin-vendor-list")?.addEventListener("change", async event => {
+    const select = event.target.closest("[data-vendor-id]"); if (!select) return;
+    try { await API.request(`/api/admin/vendors/${select.dataset.vendorId}/status?status=${select.value}`, { method: "PATCH" }); notify("Vendor status updated"); await loadStats(); }
+    catch (error) { showError(error); await loadVendors(); }
+  });
+  document.querySelector("#admin-user-list")?.addEventListener("click", async event => {
+    const button = event.target.closest("[data-user-id]"); if (!button) return;
+    try { await API.request(`/api/admin/users/${button.dataset.userId}/active?is_active=${button.dataset.active !== "true"}`, { method: "PATCH" }); await loadUsers(); }
+    catch (error) { showError(error); }
+  });
+  document.querySelector("#admin-category-list")?.addEventListener("click", async event => {
+    const button = event.target.closest("[data-category-id]"); if (!button) return;
+    try { await API.request(`/api/admin/categories/${button.dataset.categoryId}`, { method: "DELETE" }); await loadCategories(); }
+    catch (error) { showError(error); }
+  });
+  document.querySelector("#admin-product-list")?.addEventListener("click", async event => {
+    const button = event.target.closest("[data-admin-product-id]"); if (!button) return;
+    try { await API.request(`/api/admin/products/${button.dataset.adminProductId}/active?is_active=${button.dataset.active !== "true"}`, { method: "PATCH" }); await loadProducts(); }
+    catch (error) { showError(error); }
+  });
+  document.querySelector("#admin-category-form")?.addEventListener("submit", async event => {
+    event.preventDefault(); const name = new FormData(event.currentTarget).get("name");
+    try { await API.request(`/api/categories?name=${encodeURIComponent(name)}`, { method: "POST" }); event.currentTarget.reset(); await loadCategories(); }
+    catch (error) { showError(error); }
+  });
+  const requestedTab = window.location.hash.slice(1);
+  if (["products", "vendors", "categories"].includes(requestedTab)) {
+    document.querySelector(`[data-admin-tab="${requestedTab}"]`)?.click();
+  }
+  try { await loadStats(); } catch (error) { showError(error); }
+}
+
+async function initializeVendorDashboard() {
+  if (!document.querySelector(".dashboard-page")) return;
+  const run = async action => { try { await action(); } catch (error) { notify(error.message, "error"); } };
+  document.querySelector("#vendor-create-form")?.addEventListener("submit", event => run(async () => {
+    event.preventDefault(); const payload = Object.fromEntries(new FormData(event.currentTarget));
+    await API.request("/api/vendors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    window.location.reload();
+  }));
+  if (document.querySelector("#vendor-create-form")) return;
+  if (!document.querySelector("[data-vendor-tab]")) return;
+  const vendor = await API.request("/api/vendors/me");
+  const title = document.querySelector("#vendor-dashboard-title");
+  title.textContent = vendor.business_name;
+  const loadProducts = async () => {
+    const products = await API.request(`/api/products?vendor_id=${vendor.id}`);
+    document.querySelector("#vendor-product-list").innerHTML = products.map(product => `<article class="dashboard-row"><div><strong>${escapeHTML(product.name)}</strong><span>${money(product.price)} · ${product.stock_quantity} in stock</span></div><button class="button button-secondary" data-product-id="${product.id}">Deactivate</button></article>`).join("") || "<p>No products yet.</p>";
+    document.querySelector("#vendor-stats").innerHTML = `<article class="stat-card"><span>Store status</span><strong>${escapeHTML(vendor.status)}</strong></article><article class="stat-card"><span>Products</span><strong>${products.length}</strong></article>`;
+  };
+  const loadOrders = async () => {
+    const orders = await API.request("/api/vendor/orders");
+    const render = items => items.map(order => { const status = order.fulfillment_status || order.status; const next = { confirmed: "processing", processing: "shipped", shipped: "delivered" }[status]; return `<article class="dashboard-row"><div><strong>${escapeHTML(order.order_number)}</strong><span>${escapeHTML(status)} · ${order.items.map(item => `${item.quantity} × ${escapeHTML(item.name || item.product?.name || "item")}`).join(", ")}</span></div>${next ? `<button class="button button-secondary" data-order-id="${order.id}" data-next-status="${next}">Mark ${next}</button>` : `<strong>${money(order.total)}</strong>`}</article>`; }).join("") || "<p>No incoming orders.</p>";
+    document.querySelector("#vendor-order-list").innerHTML = render(orders);
+    document.querySelector("#vendor-order-preview").innerHTML = render(orders.slice(0, 3));
+  };
+  const categories = await API.request("/api/categories");
+  document.querySelector("#vendor-category").innerHTML = categories.map(category => `<option value="${category.id}">${escapeHTML(category.name)}</option>`).join("");
+  const profileForm = document.querySelector("#vendor-store-form");
+  for (const [key, value] of Object.entries(vendor)) { if (profileForm.elements[key]) profileForm.elements[key].value = value ?? ""; }
+  document.querySelectorAll("[data-vendor-tab]").forEach(button => button.addEventListener("click", () => {
+    document.querySelectorAll("[data-vendor-tab]").forEach(tab => tab.classList.toggle("active", tab === button));
+    ["overview", "products", "orders", "store"].forEach(name => { const section = document.querySelector(`#vendor-${name}`); if (section) section.hidden = name !== button.dataset.vendorTab; });
+    if (button.dataset.vendorTab === "overview" || button.dataset.vendorTab === "products") run(loadProducts);
+    if (button.dataset.vendorTab === "overview" || button.dataset.vendorTab === "orders") run(loadOrders);
+  }));
+  document.querySelector("#show-product-form")?.addEventListener("click", () => { document.querySelector("#vendor-product-form").hidden = false; });
+  document.querySelector("#vendor-product-form")?.addEventListener("submit", event => run(async () => {
+    event.preventDefault(); const form = new FormData(event.currentTarget); const payload = Object.fromEntries(form);
+    payload.category_id = Number(payload.category_id); payload.price = Number(payload.price); payload.stock_quantity = Number(payload.stock_quantity);
+    await API.request("/api/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    event.currentTarget.reset(); notify("Product added"); await loadProducts();
+  }));
+  document.querySelector("#vendor-product-list")?.addEventListener("click", event => run(async () => {
+    const button = event.target.closest("[data-product-id]"); if (!button) return;
+    await API.request(`/api/products/${button.dataset.productId}`, { method: "DELETE" }); await loadProducts();
+  }));
+  document.querySelector("#vendor-order-list")?.addEventListener("click", event => run(async () => {
+    const button = event.target.closest("[data-order-id]"); if (!button) return;
+    await API.request(`/api/orders/${button.dataset.orderId}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: button.dataset.nextStatus }) });
+    await loadOrders();
+  }));
+  profileForm?.addEventListener("submit", event => run(async () => {
+    event.preventDefault(); const payload = Object.fromEntries(new FormData(event.currentTarget));
+    await API.request("/api/vendors/me", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    notify("Store profile saved");
+  }));
+  if (vendor.status !== "approved") { document.querySelector("#show-product-form").disabled = true; notify("Your store application is awaiting approval", "error"); }
+  await loadProducts(); await loadOrders();
+}
+
+if (document.querySelector("[data-admin-tab]")) initializeAdminDashboard().catch(error => notify(error.message, "error"));
+if (document.querySelector("[data-vendor-tab]")) initializeVendorDashboard().catch(error => notify(error.message, "error"));
 
 document.querySelectorAll("[data-account-tab]").forEach(button => button.addEventListener("click", () => {
   document.querySelectorAll("[data-account-tab]").forEach(item => item.classList.remove("active"));
@@ -208,4 +348,8 @@ document.querySelector("#address-form")?.addEventListener("submit", async event 
   try { await API.request("/api/addresses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); event.currentTarget.reset(); renderAccount(); notify("Address added"); } catch (error) { notify(error.message, "error"); }
 });
 
-document.querySelector("#logout-button")?.addEventListener("click", () => { localStorage.removeItem("oj_token"); window.location.href = "/"; });
+document.querySelector("#logout-button")?.addEventListener("click", async () => {
+  try { await API.request("/api/auth/logout", { method: "POST" }); } catch (_) {}
+  localStorage.removeItem("oj_token");
+  window.location.href = "/";
+});

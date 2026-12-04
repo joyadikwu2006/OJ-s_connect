@@ -4,12 +4,23 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Payment, PaymentStatus, OrderStatus, Role
+from app.models import Payment, PaymentStatus, OrderStatus, Role, VendorFulfillment
 from app.config import settings
 from app.auth import get_current_user
 from urllib.parse import quote
+from fastapi.responses import RedirectResponse
 
 router=APIRouter(prefix="/api/payments",tags=["payments"])
+
+
+@router.get("/methods")
+def payment_methods():
+    methods = []
+    if settings.paystack_secret_key:
+        methods.append("paystack")
+    if settings.flutterwave_secret_key:
+        methods.append("flutterwave")
+    return {"methods": methods}
 
 
 def _restore_stock(payment:Payment, db:Session):
@@ -20,6 +31,8 @@ def _restore_stock(payment:Payment, db:Session):
             for item in payment.order.items:
                 item.product.stock_quantity += item.quantity
         payment.order.status = OrderStatus.CANCELLED
+        for fulfillment in payment.order.fulfillments:
+            fulfillment.status = OrderStatus.CANCELLED
 
 
 def _object(value):
@@ -37,8 +50,7 @@ def _decimal(value):
     raise InvalidOperation
 
 
-@router.get("/verify/{provider}/{reference}")
-def verify(provider:str,reference:str,transaction_id:str|None=None,db:Session=Depends(get_db),user=Depends(get_current_user)):
+def _verify_payment(provider:str, reference:str, transaction_id:str|None, db:Session, user=None):
     if provider not in ("paystack","flutterwave"):
         raise HTTPException(404,"Payment provider not found")
 
@@ -48,7 +60,7 @@ def verify(provider:str,reference:str,transaction_id:str|None=None,db:Session=De
     ).first()
     if not payment:
         raise HTTPException(404,"Payment reference not found")
-    if user.role != Role.ADMIN and payment.order.customer_id != user.id:
+    if user is not None and user.role != Role.ADMIN and payment.order.customer_id != user.id:
         raise HTTPException(403,"This payment does not belong to you")
     if payment.status == PaymentStatus.VERIFIED:
         return {"verified":True}
@@ -114,6 +126,8 @@ def verify(provider:str,reference:str,transaction_id:str|None=None,db:Session=De
                 payment.verified_at=datetime.utcnow()
                 if payment.order.status==OrderStatus.PENDING:
                     payment.order.status=OrderStatus.CONFIRMED
+                for fulfillment in payment.order.fulfillments:
+                    fulfillment.status=OrderStatus.CONFIRMED
                 db.commit()
                 return {"verified":True}
 
@@ -158,6 +172,8 @@ def verify(provider:str,reference:str,transaction_id:str|None=None,db:Session=De
             payment.verified_at=datetime.utcnow()
             if payment.order.status==OrderStatus.PENDING:
                 payment.order.status=OrderStatus.CONFIRMED
+            for fulfillment in payment.order.fulfillments:
+                fulfillment.status=OrderStatus.CONFIRMED
             db.commit()
             return {"verified":True}
 
@@ -173,3 +189,23 @@ def verify(provider:str,reference:str,transaction_id:str|None=None,db:Session=De
         raise HTTPException(502,"Payment provider timed out")
     except httpx.HTTPError:
         raise HTTPException(502,"Payment provider unavailable")
+
+
+@router.get("/verify/{provider}/{reference}")
+def verify(provider:str, reference:str, transaction_id:str|None=None,
+           db:Session=Depends(get_db), user=Depends(get_current_user)):
+    return _verify_payment(provider, reference, transaction_id, db, user)
+
+
+@router.get("/return/{provider}/{reference}")
+def payment_return(provider:str, reference:str, transaction_id:str|None=None,
+                   tx_ref:str|None=None, db:Session=Depends(get_db)):
+    # Providers redirect a browser without the customer's bearer token. Verify
+    # the provider's signed server response before showing a result to the user.
+    if tx_ref is not None and tx_ref != reference:
+        return RedirectResponse("/account?payment=failed", status_code=303)
+    try:
+        _verify_payment(provider, reference, transaction_id, db)
+    except HTTPException:
+        return RedirectResponse("/account?payment=failed", status_code=303)
+    return RedirectResponse("/account?payment=verified", status_code=303)

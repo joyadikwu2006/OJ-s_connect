@@ -6,8 +6,9 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import User, Role, Vendor, VendorStatus, Category, Product, Address, Cart, CartItem, Order, OrderItem, Payment, PaymentStatus, OrderStatus
+from app.models import User, Role, Vendor, VendorStatus, Category, Product, Address, Cart, CartItem, Order, OrderItem, Payment, PaymentStatus, OrderStatus, VendorFulfillment
 from app.auth import create_access_token
+from app.auth import hash_password
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -31,6 +32,7 @@ def auth_headers(user):
 
 
 def clear_db():
+    client.cookies.clear()
     db = TestingSession()
     for table in reversed(Base.metadata.sorted_tables):
         db.execute(table.delete())
@@ -56,7 +58,9 @@ def create_payment_fixture(provider="paystack", reference="MH-TEST", amount=200,
     item = OrderItem(order_id=order.id, vendor_id=vendor.id, product_id=product.id, quantity=2, unit_price=100, line_total=200)
     product.stock_quantity -= 2
     payment = Payment(order_id=order.id, provider=provider, provider_reference=reference, amount=amount, status=status)
-    db.add_all([item, payment]); db.commit()
+    fulfillment = VendorFulfillment(order_id=order.id, vendor_id=vendor.id,
+                                    status=OrderStatus.CONFIRMED if status == PaymentStatus.VERIFIED else OrderStatus.PENDING)
+    db.add_all([item, payment, fulfillment]); db.commit()
     db.refresh(customer); db.refresh(order); db.refresh(payment); db.refresh(product)
     ids = (customer.id, vendor.id, product.id, order.id, payment.id)
     db.close()
@@ -212,6 +216,20 @@ def test_successful_paystack_verification(monkeypatch):
     assert response.json() == {"verified": True}
 
 
+def test_provider_return_verifies_payment_without_browser_bearer_token(monkeypatch):
+    clear_db()
+    create_payment_fixture(reference="PAYSTACK-RETURN")
+    monkeypatch.setattr("app.routers.payments.settings.paystack_secret_key", "test-secret")
+    import httpx
+    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: MockProviderResponse(200, {"data": {
+        "status": "success", "amount": 20000, "currency": "NGN", "reference": "PAYSTACK-RETURN"
+    }}))
+
+    response = client.get("/api/payments/return/paystack/PAYSTACK-RETURN", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/account?payment=verified"
+
+
 def test_paystack_missing_currency_leaves_pending(monkeypatch):
     clear_db()
     customer_id, _, _, _, _ = create_payment_fixture(reference="PAYSTACK-NO-CURRENCY")
@@ -297,6 +315,62 @@ def test_flutterwave_incorrect_transaction_id_leaves_pending(monkeypatch):
     assert db.query(Payment).one().status == PaymentStatus.PENDING
     assert db.query(Order).one().status == OrderStatus.PENDING
     db.close()
+
+
+def test_public_storefront_pages_render_existing_templates():
+    clear_db()
+    for path in ("/", "/products", "/shop", "/stores", "/login", "/register", "/cart", "/account"):
+        response = client.get(path)
+        assert response.status_code == 200, (path, response.text)
+
+    response = client.get("/checkout", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/cart"
+
+
+def test_admin_pages_require_an_admin_account():
+    clear_db()
+    assert client.get("/admin").status_code == 401
+
+    db = TestingSession()
+    customer = User(full_name="Customer", email="page-customer@example.com",
+                    role=Role.CUSTOMER, hashed_password="x")
+    admin = User(full_name="Admin", email="page-admin@example.com",
+                 role=Role.ADMIN, hashed_password="x")
+    db.add_all([customer, admin])
+    db.commit()
+    db.refresh(customer)
+    db.refresh(admin)
+    customer_token = create_access_token(str(customer.id))
+    admin_token = create_access_token(str(admin.id))
+    db.close()
+
+    assert client.get("/admin", cookies={"oj_token": customer_token}).status_code == 403
+    assert client.get("/admin", cookies={"oj_token": admin_token}).status_code == 200
+    for path in ("/admin/products", "/admin/stores", "/admin/categories", "/admin/vendors"):
+        response = client.get(path, cookies={"oj_token": admin_token}, follow_redirects=False)
+        assert response.status_code == 303, (path, response.text)
+
+
+def test_login_sets_http_only_auth_cookie_and_logout_clears_it():
+    clear_db()
+    db = TestingSession()
+    user = User(full_name="Login User", email="cookie-user@example.com", role=Role.CUSTOMER,
+                hashed_password=hash_password("password123"))
+    db.add(user)
+    db.commit()
+    db.close()
+
+    login = client.post("/api/auth/login", json={"email": "cookie-user@example.com", "password": "password123"})
+    assert login.status_code == 200
+    cookie = login.cookies.get("oj_token")
+    assert cookie == login.json()["access_token"]
+    assert "httponly" in login.headers["set-cookie"].lower()
+    assert client.get("/api/auth/me").status_code == 401
+
+    logout = client.post("/api/auth/logout", cookies={"oj_token": cookie})
+    assert logout.status_code == 200
+    assert "max-age=0" in logout.headers["set-cookie"].lower()
 
 
 def test_malformed_provider_json_leaves_pending(monkeypatch):
@@ -599,6 +673,10 @@ def create_order_fixture(order_status=OrderStatus.CONFIRMED,mixed=False,payment_
         second_product=Product(vendor_id=second_vendor.id,category_id=category.id,name="Second Product",slug=f"second-product-{reference.lower()}",price=100,stock_quantity=5)
         db.add(second_product);db.flush()
         db.add(OrderItem(order_id=order.id,vendor_id=second_vendor.id,product_id=second_product.id,quantity=1,unit_price=100,line_total=100))
+        db.add(VendorFulfillment(order_id=order.id,vendor_id=second_vendor.id,status=order_status))
+
+    if not db.query(VendorFulfillment).filter_by(order_id=order.id).first():
+        db.add(VendorFulfillment(order_id=order.id,vendor_id=first_vendor.id,status=order_status))
 
     db.add(Payment(order_id=order.id,provider="paystack",provider_reference=reference,amount=100,status=payment_status))
     db.commit()
@@ -660,11 +738,20 @@ def test_suspended_vendor_and_other_vendor_cannot_update_order():
     assert response.status_code==403
 
 
-def test_vendor_cannot_update_mixed_vendor_order():
+def test_vendor_can_update_own_fulfillment_on_mixed_vendor_order():
     clear_db()
-    _,owner_id,_,order_id,_=create_order_fixture(order_status=OrderStatus.CONFIRMED,mixed=True,reference="MIXED-ORDER")
+    _,owner_id,_,order_id,second_vendor_id=create_order_fixture(order_status=OrderStatus.CONFIRMED,mixed=True,reference="MIXED-ORDER")
     response=client.patch(f"/api/orders/{order_id}/status",headers=auth_headers(load_user(owner_id)),json={"status":OrderStatus.PROCESSING.value})
-    assert response.status_code==400
+    assert response.status_code==200
+    db=TestingSession()
+    assert db.get(Order,order_id).status == OrderStatus.CONFIRMED
+    other_status=db.query(VendorFulfillment).filter_by(order_id=order_id,vendor_id=second_vendor_id).one().status
+    assert other_status == OrderStatus.CONFIRMED
+    second_owner_id=db.get(Vendor,second_vendor_id).owner_id
+    db.close()
+    second_response=client.patch(f"/api/orders/{order_id}/status",headers=auth_headers(load_user(second_owner_id)),json={"status":OrderStatus.PROCESSING.value})
+    assert second_response.status_code==200
+    db=TestingSession();assert db.get(Order,order_id).status == OrderStatus.PROCESSING;db.close()
 
 
 def test_administrator_cannot_confirm_or_cancel_and_can_use_valid_forward_transitions():

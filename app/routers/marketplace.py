@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Category, Vendor, Product, ProductImage, Cart, CartItem, Address, Order, OrderItem, Review, Payment, VendorStatus, Role, OrderStatus, PaymentStatus
+from app.models import Category, Vendor, Product, ProductImage, Cart, CartItem, Address, Order, OrderItem, Review, Payment, VendorStatus, Role, OrderStatus, PaymentStatus, VendorFulfillment
 from app.schemas import *
 from app.auth import get_current_user, require_roles
 import httpx
@@ -37,6 +37,13 @@ def vendor(slug:str,db:Session=Depends(get_db)):
     v=db.query(Vendor).filter(Vendor.slug==slug, Vendor.status==VendorStatus.APPROVED).first()
     if not v: raise HTTPException(404,"Store not found")
     return v
+
+@router.get("/vendors/me", response_model=VendorOut)
+def my_vendor(db:Session=Depends(get_db), user=Depends(require_roles(Role.VENDOR))):
+    vendor = db.query(Vendor).filter(Vendor.owner_id == user.id).first()
+    if not vendor:
+        raise HTTPException(404, "Store not created")
+    return vendor
 
 @router.post("/vendors", response_model=VendorOut)
 def register_vendor(payload:VendorCreate,db:Session=Depends(get_db),user=Depends(require_roles(Role.VENDOR))):
@@ -168,14 +175,18 @@ def checkout(payload:CheckoutCreate,db:Session=Depends(get_db),user=Depends(requ
         line=Decimal(str(product.price))*item.quantity
         db.add(OrderItem(order_id=order.id,vendor_id=product.vendor_id,product_id=product.id,quantity=item.quantity,unit_price=product.price,line_total=line))
         product.stock_quantity-=item.quantity
+    for vendor_id in {product.vendor_id for _, product in locked_items}:
+        db.add(VendorFulfillment(order_id=order.id, vendor_id=vendor_id))
 
-    reference=order.order_number
+    # Use a full UUID for provider references; the former 40-bit suffix was
+    # too short to safely identify a payment-return URL.
+    reference=order.order_number + "-" + uuid.uuid4().hex
     authorization_url=None
     try:
         if payload.payment_method=="paystack":
             if not settings.paystack_secret_key:
                 db.rollback(); raise HTTPException(503,"Paystack secret key is not configured")
-            response=httpx.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":"Bearer "+settings.paystack_secret_key},json={"email":user.email,"amount":int(order.total*100),"reference":reference,"currency":"NGN","callback_url":settings.base_url+"/api/payments/verify/paystack/"+reference},timeout=15)
+            response=httpx.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":"Bearer "+settings.paystack_secret_key},json={"email":user.email,"amount":int(order.total*100),"reference":reference,"currency":"NGN","callback_url":settings.base_url+"/api/payments/return/paystack/"+reference},timeout=15)
             data=response.json()
             if response.status_code!=200 or not data.get("status"):
                 db.rollback(); raise HTTPException(502,"Could not initialize Paystack payment")
@@ -183,7 +194,7 @@ def checkout(payload:CheckoutCreate,db:Session=Depends(get_db),user=Depends(requ
         else:
             if not settings.flutterwave_secret_key:
                 db.rollback(); raise HTTPException(503,"Flutterwave secret key is not configured")
-            response=httpx.post("https://api.flutterwave.com/v3/payments",headers={"Authorization":"Bearer "+settings.flutterwave_secret_key},json={"tx_ref":reference,"amount":str(order.total),"currency":"NGN","redirect_url":settings.base_url+"/api/payments/verify/flutterwave/"+reference,"customer":{"email":user.email,"name":user.full_name}},timeout=15)
+            response=httpx.post("https://api.flutterwave.com/v3/payments",headers={"Authorization":"Bearer "+settings.flutterwave_secret_key},json={"tx_ref":reference,"amount":str(order.total),"currency":"NGN","redirect_url":settings.base_url+"/api/payments/return/flutterwave/"+reference,"customer":{"email":user.email,"name":user.full_name}},timeout=15)
             data=response.json()
             if response.status_code!=200 or data.get("status")!="success":
                 db.rollback(); raise HTTPException(502,"Could not initialize Flutterwave payment")
@@ -215,15 +226,19 @@ def vendor_orders(db:Session=Depends(get_db),user=Depends(require_roles(Role.VEN
     result=[]
     for order in orders:
         own_items=[item for item in order.items if item.vendor_id==user.vendor.id]
+        fulfillment=db.query(VendorFulfillment).filter_by(order_id=order.id,vendor_id=user.vendor.id).first()
+        vendor_total=sum((item.line_total for item in own_items),Decimal("0"))
         result.append({
             "id":order.id,"order_number":order.order_number,"status":order.status,
-            "subtotal":order.subtotal,"delivery_fee":order.delivery_fee,"total":order.total,
+            "fulfillment_status":fulfillment.status if fulfillment else order.status,
+            "total":vendor_total,
             "payment_method":order.payment_method,"created_at":order.created_at,
-            "items":own_items
+            "items":[{"product_id":item.product_id,"name":item.product.name,"quantity":item.quantity,
+                      "unit_price":item.unit_price,"line_total":item.line_total} for item in own_items]
         })
     return result
 
-@router.patch("/orders/{order_id}/status", response_model=OrderOut)
+@router.patch("/orders/{order_id}/status")
 def vendor_status(order_id:int,payload:StatusUpdate,db:Session=Depends(get_db),user=Depends(require_roles(Role.VENDOR,Role.ADMIN))):
     order=db.get(Order,order_id)
     if not order: raise HTTPException(404,"Order not found")
@@ -233,21 +248,44 @@ def vendor_status(order_id:int,payload:StatusUpdate,db:Session=Depends(get_db),u
             raise HTTPException(403,"Store must be approved before updating orders")
         if not db.query(OrderItem).filter(OrderItem.order_id==order.id,OrderItem.vendor_id==user.vendor.id).first():
             raise HTTPException(403,"This order is not assigned to your store")
-        vendor_count=db.query(OrderItem.vendor_id).filter(OrderItem.order_id==order.id).distinct().count()
-        if vendor_count>1:
-            raise HTTPException(400,"Vendors cannot update mixed-vendor orders")
         if not db.query(Payment).filter(Payment.order_id==order.id,Payment.status==PaymentStatus.VERIFIED).first():
             raise HTTPException(400,"Order has no verified payment")
+        fulfillment=db.query(VendorFulfillment).filter_by(order_id=order.id,vendor_id=user.vendor.id).with_for_update().first()
+        if not fulfillment:
+            vendor_ids=[row[0] for row in db.query(OrderItem.vendor_id).filter(OrderItem.order_id==order.id).distinct().all()]
+            rows={vendor_id:VendorFulfillment(order_id=order.id,vendor_id=vendor_id,status=order.status) for vendor_id in vendor_ids}
+            db.add_all(rows.values());db.flush()
+            fulfillment=rows[user.vendor.id]
+        current_status=fulfillment.status
+    else:
+        fulfillment=None
+        current_status=order.status
 
     allowed_transitions={
         OrderStatus.CONFIRMED:OrderStatus.PROCESSING,
         OrderStatus.PROCESSING:OrderStatus.SHIPPED,
         OrderStatus.SHIPPED:OrderStatus.DELIVERED,
     }
-    if allowed_transitions.get(order.status)!=payload.status:
+    if allowed_transitions.get(current_status)!=payload.status:
         raise HTTPException(400,"Invalid order status transition")
 
-    order.status=payload.status;db.commit();db.refresh(order);return order
+    if fulfillment:
+        fulfillment.status=payload.status
+        db.flush()
+        statuses=[row[0] for row in db.query(VendorFulfillment.status).filter(VendorFulfillment.order_id==order.id).all()]
+        stage={OrderStatus.CONFIRMED:1,OrderStatus.PROCESSING:2,OrderStatus.SHIPPED:3,OrderStatus.DELIVERED:4}
+        order.status=min(statuses,key=lambda state:stage.get(state,0))
+        own_items=[item for item in order.items if item.vendor_id==user.vendor.id]
+        result={"id":order.id,"order_number":order.order_number,"status":order.status,
+                "fulfillment_status":fulfillment.status,
+                "items":[{"product_id":item.product_id,"name":item.product.name,"quantity":item.quantity,
+                          "unit_price":item.unit_price,"line_total":item.line_total} for item in own_items]}
+    else:
+        order.status=payload.status
+        for row in order.fulfillments:
+            row.status=payload.status
+        result=order
+    db.commit();db.refresh(order);return result
 
 @router.post("/products/{product_id}/reviews", response_model=ReviewOut)
 def review(product_id:int,payload:ReviewCreate,db:Session=Depends(get_db),user=Depends(require_roles(Role.CUSTOMER))):

@@ -148,6 +148,7 @@ class Order(Base):
     address = relationship("Address")
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
     payments = relationship("Payment", back_populates="order", cascade="all, delete-orphan")
+    fulfillments = relationship("VendorFulfillment", back_populates="order", cascade="all, delete-orphan")
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -160,6 +161,17 @@ class OrderItem(Base):
     line_total = Column(Numeric(12, 2), nullable=False)
     order = relationship("Order", back_populates="items")
     product = relationship("Product", back_populates="order_items")
+
+class VendorFulfillment(Base):
+    __tablename__ = "vendor_fulfillments"
+    id = Column(Integer, primary_key=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
+    vendor_id = Column(Integer, ForeignKey("vendors.id", ondelete="CASCADE"), nullable=False)
+    status = Column(SQLEnum(OrderStatus), default=OrderStatus.PENDING, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    order = relationship("Order", back_populates="fulfillments")
+    __table_args__ = (UniqueConstraint("order_id", "vendor_id", name="uq_order_vendor_fulfillment"),)
 
 class Payment(Base):
     __tablename__ = "payments"
