@@ -25,3 +25,6 @@ htmlcov/
 
 # Uploaded files
 uploads/
+
+# Windows artifact
+nul

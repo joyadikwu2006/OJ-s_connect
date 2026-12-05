@@ -107,41 +107,82 @@ document.querySelectorAll(".add-cart-button, #detail-add-cart").forEach(button =
   });
 });
 
-const authTabs = document.querySelectorAll("[data-auth-tab]");
-if (authTabs.length) {
-  authTabs.forEach(tab => tab.addEventListener("click", () => {
-    authTabs.forEach(item => item.classList.remove("active"));
-    tab.classList.add("active");
-    document.querySelector("#login-form").hidden = tab.dataset.authTab !== "login";
-    document.querySelector("#register-form").hidden = tab.dataset.authTab !== "register";
-  }));
+const authTabs = Array.from(document.querySelectorAll("[data-auth-tab]"));
+const authCards = Array.from(document.querySelectorAll("[data-auth-card]"));
+if (authTabs.length && authCards.length) {
+  const mobileAuth = () => window.matchMedia("(max-width: 900px)").matches;
+  const setAuthMode = (mode) => {
+    const nextMode = mode === "register" ? "register" : "login";
+    authTabs.forEach(tab => {
+      const active = tab.dataset.authTab === nextMode;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.setAttribute("tabindex", active ? "0" : "-1");
+    });
+    authCards.forEach(card => {
+      const active = card.dataset.authCard === nextMode;
+      card.hidden = mobileAuth() ? !active : false;
+    });
+  };
 
-  if (window.location.pathname === "/register") {
-    document.querySelector('[data-auth-tab="register"]')?.click();
-  }
+  authTabs.forEach(tab => tab.addEventListener("click", () => setAuthMode(tab.dataset.authTab)));
+  window.addEventListener("resize", () => {
+    const activeTab = authTabs.find(tab => tab.classList.contains("active")) || authTabs[0];
+    setAuthMode(activeTab?.dataset.authTab || "login");
+  });
 
-  document.querySelector("#login-form")?.addEventListener("submit", async event => {
+  setAuthMode(window.location.pathname === "/register" ? "register" : "login");
+
+  const loginForm = document.querySelector("#login-form");
+  const loginMessage = document.querySelector("#login-message");
+  const setMessage = (node, message, type = "") => {
+    if (!node) return;
+    node.textContent = message;
+    node.className = `form-message${type ? ` ${type}` : ""}`;
+  };
+
+  loginForm?.addEventListener("submit", async event => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const submitButton = loginForm.querySelector('button[type="submit"]');
+    const form = new FormData(loginForm);
+    setMessage(loginMessage, "Signing you in...");
+    if (submitButton) submitButton.disabled = true;
     try {
       const data = await API.request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(form)) });
       localStorage.setItem("oj_token", data.access_token);
       const user = await API.request("/api/auth/me");
       window.location.href = user.role === "admin" ? "/admin" : user.role === "vendor" ? "/vendor" : "/account";
-    } catch (error) { document.querySelector("#auth-message").textContent = error.message; }
+    } catch (error) {
+      setMessage(loginMessage, error.message || "Could not sign in.", "error");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
   });
 
-  document.querySelector("#register-form")?.addEventListener("submit", async event => {
-    event.preventEvent?.();
+  const registerForm = document.querySelector("#register-form");
+  const registerMessage = document.querySelector("#register-message");
+  registerForm?.addEventListener("submit", async event => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const submitButton = registerForm.querySelector('button[type="submit"]');
+    const form = new FormData(registerForm);
     const accountType = form.get("account_type");
     form.delete("account_type");
+    const payload = Object.fromEntries(form);
+    setMessage(registerMessage, "Creating your account...");
+    if (submitButton) submitButton.disabled = true;
     try {
-      await API.request(accountType === "vendor" ? "/api/auth/register/vendor" : "/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(form)) });
-      document.querySelector("#auth-message").textContent = "Account created. You can now sign in.";
-      document.querySelector('[data-auth-tab="login"]')?.click();
-    } catch (error) { document.querySelector("#auth-message").textContent = error.message; }
+      await API.request(accountType === "vendor" ? "/api/auth/register/vendor" : "/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      registerForm.reset();
+      setAuthMode("login");
+      const loginEmail = document.querySelector("#login-email");
+      if (loginEmail && payload.email) loginEmail.value = String(payload.email);
+      setMessage(registerMessage, "");
+      setMessage(loginMessage, "Account created successfully. You can now sign in.", "success");
+    } catch (error) {
+      setMessage(registerMessage, error.message || "Could not create account.", "error");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
   });
 }
 
