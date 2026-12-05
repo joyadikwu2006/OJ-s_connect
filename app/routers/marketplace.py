@@ -340,11 +340,23 @@ def add_vendor_review(slug: str, payload: VendorReviewCreate,
 def create_report(payload: ReportCreate, db: Session = Depends(get_db),
                  user=Depends(get_current_user)):
     if payload.target_type == "vendor":
-        target = db.get(Vendor, payload.target_id)
+        target = db.query(Vendor).filter(Vendor.id == payload.target_id, Vendor.status == VendorStatus.APPROVED).first()
     else:
-        target = db.get(Product, payload.target_id)
+        target = db.query(Product).join(Vendor, Product.vendor_id == Vendor.id).filter(
+            Product.id == payload.target_id,
+            Product.is_active.is_(True),
+            Vendor.status == VendorStatus.APPROVED,
+        ).first()
     if not target:
         raise HTTPException(404, "Reported item not found")
+    existing = db.query(Report).filter(
+        Report.reporter_id == user.id,
+        Report.target_type == payload.target_type,
+        Report.target_id == payload.target_id,
+        Report.status != "resolved",
+    ).first()
+    if existing:
+        raise HTTPException(409, "You have already reported this item")
     report = Report(reporter_id=user.id, **payload.model_dump())
     db.add(report)
     db.commit()
@@ -373,6 +385,16 @@ def vendor_dashboard(db: Session = Depends(get_db),
             "orders": len(orders), "revenue": float(revenue)}
 
 
+def _detect_image_type(content: bytes) -> str | None:
+    if content.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
 @router.post("/products/{product_id}/images")
 def upload_product_image(product_id: int, file: UploadFile = File(...),
                          db: Session = Depends(get_db),
@@ -390,11 +412,14 @@ def upload_product_image(product_id: int, file: UploadFile = File(...),
     content = file.file.read(settings.max_upload_limit * 1024 * 1024 + 1)
     if len(content) > settings.max_upload_limit * 1024 * 1024:
         raise HTTPException(413, "Image exceeds the upload size limit")
+    detected = _detect_image_type(content)
+    allowed = {".jpg": "jpg", ".jpeg": "jpg", ".png": "png", ".webp": "webp"}
+    if detected is None or detected != allowed[suffix]:
+        raise HTTPException(400, "Uploaded file content does not match the allowed image type")
 
     upload_dir = Path("app/static/uploads")
     upload_dir.mkdir(parents=True, exist_ok=True)
-    import uuid as uuid_module
-    filename = f"{uuid_module.uuid4().hex}{suffix}"
+    filename = f"{uuid.uuid4().hex}.{detected}"
     (upload_dir / filename).write_bytes(content)
     image = ProductImage(product_id=product.id,
                          image_url=f"/static/uploads/{filename}",

@@ -1,5 +1,77 @@
 {% extends "base.html" %}
-{% block title %}Sign in | OJ's Connect{% endblock %}
+{% block title %}Account access | OJ's Connect{% endblock %}
 {% block content %}
-<section class="auth-shell"><div class="auth-panel"><div class="auth-brand"><span class="brand-mark">OJ</span><div><p>Welcome to</p><h1>OJ's Connect</h1></div></div><div class="auth-tabs" role="tablist"><button type="button" class="active" data-auth-tab="login">Sign in</button><button type="button" data-auth-tab="register">Create account</button></div><form id="login-form" class="auth-form"><label>Email address<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" required minlength="8" autocomplete="current-password"></label><button class="button button-primary" type="submit">Sign in</button></form><form id="register-form" class="auth-form" hidden><label>Full name<input name="full_name" required minlength="2"></label><label>Email address<input name="email" type="email" required></label><label>Phone<input name="phone" type="tel"></label><label>Password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><label>Account type<select name="account_type"><option value="customer">Customer</option><option value="vendor">Vendor / business</option></select></label><button class="button button-primary" type="submit">Create account</button></form><p id="auth-message" class="form-message" role="status"></p></div></section>
+<section class="auth-shell">
+  <div class="auth-shell-inner">
+    <div class="auth-intro">
+      <p class="eyebrow dark">Your marketplace account</p>
+      <h1>Welcome to OJ's Connect</h1>
+      <p class="auth-intro-text">Sign in to shop and track orders, or create a new account to start buying or selling.</p>
+      <div class="auth-mobile-switch" role="tablist" aria-label="Account access options">
+        <button type="button" class="active" data-auth-tab="login" aria-controls="login-card" aria-selected="true">Sign in</button>
+        <button type="button" data-auth-tab="register" aria-controls="register-card" aria-selected="false">Create account</button>
+      </div>
+    </div>
+
+    <div class="auth-cards">
+      <article class="auth-card" id="login-card" data-auth-card="login">
+        <div class="auth-card-header">
+          <span class="auth-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5Z"/></svg>
+          </span>
+          <div>
+            <p class="auth-card-kicker">Already have an account?</p>
+            <h2>Sign in</h2>
+            <p class="auth-card-sub">Access your cart, orders, and dashboard.</p>
+          </div>
+        </div>
+        <form id="login-form" class="auth-form">
+          <label for="login-email">Email address
+            <input id="login-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" inputmode="email">
+          </label>
+          <label for="login-password">Password
+            <input id="login-password" name="password" type="password" required minlength="8" autocomplete="current-password" placeholder="Enter your password">
+          </label>
+          <button class="button button-primary full-width" type="submit">Sign in</button>
+          <p id="login-message" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+
+      <article class="auth-card" id="register-card" data-auth-card="register">
+        <div class="auth-card-header">
+          <span class="auth-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M15 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4ZM6 8V6H4v2H2v2h2v2h2v-2h2V8Zm9 6c-3.33 0-6 1.79-6 4v2h12v-2c0-2.21-2.67-4-6-4Z"/></svg>
+          </span>
+          <div>
+            <p class="auth-card-kicker">New to OJ's Connect?</p>
+            <h2>Create account</h2>
+            <p class="auth-card-sub">Set up a customer or vendor account in minutes.</p>
+          </div>
+        </div>
+        <form id="register-form" class="auth-form">
+          <label for="register-full-name">Full name
+            <input id="register-full-name" name="full_name" required minlength="2" autocomplete="name" placeholder="Your full name">
+          </label>
+          <label for="register-email">Email address
+            <input id="register-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" inputmode="email">
+          </label>
+          <label for="register-phone">Phone number <span class="field-optional">(optional)</span>
+            <input id="register-phone" name="phone" type="tel" autocomplete="tel" placeholder="e.g. 0801 234 5678" inputmode="tel">
+          </label>
+          <label for="register-password">Password
+            <input id="register-password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+          </label>
+          <label for="register-account-type">Account type
+            <select id="register-account-type" name="account_type">
+              <option value="customer">Customer</option>
+              <option value="vendor">Vendor / business</option>
+            </select>
+          </label>
+          <button class="button button-primary full-width" type="submit">Create account</button>
+          <p id="register-message" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+    </div>
+  </div>
+</section>
 {% endblock %}

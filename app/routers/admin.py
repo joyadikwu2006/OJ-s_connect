@@ -55,6 +55,7 @@ def delete_category(category_id:int,db:Session=Depends(get_db),admin=Depends(req
     if not c: raise HTTPException(404,"Category not found")
     if db.query(Product).filter(Product.category_id==c.id).first():
         c.is_active=False
-    else:
-        db.delete(c)
-    db.commit();return {"deleted":True}
+        db.commit()
+        return {"deleted": False, "deactivated": True, "message": "Category has products and was deactivated instead of deleted"}
+    db.delete(c)
+    db.commit();return {"deleted":True, "deactivated": False}
