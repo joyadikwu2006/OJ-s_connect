@@ -782,3 +782,82 @@ def test_administrator_can_update_mixed_vendor_order_forward():
     _,_,_,order_id,_=create_order_fixture(order_status=OrderStatus.CONFIRMED,mixed=True,reference="ADMIN-MIXED")
     response=client.patch(f"/api/orders/{order_id}/status",headers=auth_headers(load_user(admin_id)),json={"status":OrderStatus.PROCESSING.value})
     assert response.status_code==200
+
+
+def test_login_accepts_identifier_for_username_and_phone():
+    clear_db()
+    db = TestingSession()
+    user = User(full_name="Id User", email="id-user@example.com", phone="+2348012345678", username="id_user", role=Role.CUSTOMER, hashed_password=hash_password("password123"))
+    db.add(user); db.commit(); db.close()
+
+    by_username = client.post("/api/auth/login", json={"identifier": "id_user", "password": "password123"})
+    assert by_username.status_code == 200
+    by_phone = client.post("/api/auth/login", json={"identifier": "+2348012345678", "password": "password123"})
+    assert by_phone.status_code == 200
+
+
+def test_register_accepts_username_birthday_and_username_availability_endpoint():
+    clear_db()
+    payload = {
+        "full_name": "New Person",
+        "email": "newperson@example.com",
+        "phone": "+15550001111",
+        "username": "new.person_1",
+        "birthday": "2000-05-10T00:00:00",
+        "password": "password123",
+    }
+    res = client.post("/api/auth/register", json=payload)
+    assert res.status_code == 201
+    body = res.json()
+    assert body["username"] == "new.person_1"
+
+    avail = client.get("/api/auth/username-available", params={"username": "new.person_1"})
+    assert avail.status_code == 200
+    assert avail.json()["available"] is False
+    avail2 = client.get("/api/auth/username-available", params={"username": "another_name"})
+    assert avail2.status_code == 200
+    assert avail2.json()["available"] is True
+
+
+def test_register_accepts_phone_only_signup_and_can_login_with_phone():
+    clear_db()
+    payload = {
+        "full_name": "Phone User",
+        "phone": "+2348099990000",
+        "username": "phone_user",
+        "birthday": "2001-01-01T00:00:00",
+        "password": "password123",
+    }
+    res = client.post("/api/auth/register", json=payload)
+    assert res.status_code == 201
+    body = res.json()
+    assert body["phone"] == "+2348099990000"
+    assert body["username"] == "phone_user"
+    assert body["email"] is None
+
+    login = client.post("/api/auth/login", json={"identifier": "+2348099990000", "password": "password123"})
+    assert login.status_code == 200
+
+def test_password_reset_request_and_confirm_allows_new_login():
+    clear_db()
+    db = TestingSession()
+    user = User(full_name="Reset User", email="reset@example.com", username="reset_user", role=Role.CUSTOMER, hashed_password=hash_password("oldpassword123"))
+    db.add(user); db.commit(); db.close()
+
+    req = client.post("/api/auth/password-reset/request", json={"identifier": "reset_user"})
+    assert req.status_code == 200
+    body = req.json()
+    assert body["ok"] is True
+    assert body["reset_token"]  # non-production preview returns token
+
+    bad = client.post("/api/auth/password-reset/confirm", json={"token": "wrong-token-value-123456", "new_password": "newpassword123"})
+    assert bad.status_code == 400
+
+    confirm = client.post("/api/auth/password-reset/confirm", json={"token": body["reset_token"], "new_password": "newpassword123"})
+    assert confirm.status_code == 200
+
+    old_login = client.post("/api/auth/login", json={"identifier": "reset_user", "password": "oldpassword123"})
+    assert old_login.status_code == 401
+    new_login = client.post("/api/auth/login", json={"identifier": "reset_user", "password": "newpassword123"})
+    assert new_login.status_code == 200
+

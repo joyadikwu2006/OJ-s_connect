@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 
 from app.config import settings
-from app.database import Base, engine, get_db
+from app.database import Base, engine, get_db, ensure_auth_schema
 from app.models import Category, Product, Vendor, VendorStatus, Role
 from app.auth import require_page_roles
 
@@ -29,6 +29,8 @@ async def lifespan(application: FastAPI):
         # starts; fail fast if the configured database cannot be reached.
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+    # Best-effort guard for environments without migrations.
+    ensure_auth_schema()
     yield
 
 

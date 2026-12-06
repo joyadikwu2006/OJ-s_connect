@@ -33,7 +33,9 @@ class User(Base):
     id = Column(Integer, primary_key=True)
     email = Column(String(255), unique=True, index=True, nullable=False)
     phone = Column(String(30), nullable=True)
+    username = Column(String(50), unique=True, index=True, nullable=True)
     full_name = Column(String(120), nullable=False)
+    birthday = Column(DateTime, nullable=True)
     hashed_password = Column(String(255), nullable=False)
     role = Column(SQLEnum(Role), nullable=False, default=Role.CUSTOMER)
     is_active = Column(Boolean, default=True, nullable=False)
@@ -212,6 +214,17 @@ class ReportStatus(str, Enum):
     OPEN = "open"
     INVESTIGATING = "investigating"
     RESOLVED = "resolved"
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(128), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    user = relationship("User")
+
 
 class Report(Base):
     __tablename__ = "reports"
