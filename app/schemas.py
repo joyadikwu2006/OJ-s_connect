@@ -1,31 +1,55 @@
 from datetime import datetime
 from decimal import Decimal
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 from typing import Optional, Literal
 from app.models import Role, VendorStatus, OrderStatus
 
 class UserCreate(BaseModel):
     full_name: str = Field(min_length=2,max_length=120)
-    email: EmailStr
+    email: Optional[EmailStr] = None
     phone: Optional[str] = None
+    username: Optional[str] = Field(default=None, min_length=3, max_length=50, pattern=r'^[A-Za-z0-9._]+$')
+    birthday: Optional[datetime] = None
     password: str = Field(min_length=8,max_length=128)
+
+    @model_validator(mode="after")
+    def require_email_or_phone(self):
+        if not (self.email or (self.phone and self.phone.strip())):
+            raise ValueError("Provide an email address or mobile number.")
+        return self
 
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
 
 class Login(BaseModel):
-    email: EmailStr
+    identifier: str = Field(min_length=1, max_length=255)
     password: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_email_alias(cls, data):
+        # Backward compat: allow {"email": "...", "password": "..."}
+        if isinstance(data, dict) and "identifier" not in data and "email" in data:
+            data = {**data, "identifier": data.get("email")}
+        return data
 
 class UserOut(BaseModel):
     id: int
     full_name: str
-    email: str
+    email: Optional[str] = None
     phone: Optional[str]
+    username: Optional[str] = None
+    birthday: Optional[datetime] = None
     role: Role
     is_active: bool
     model_config={"from_attributes":True}
+
+    @model_validator(mode="after")
+    def hide_synthetic_email(self):
+        if self.email and self.email.endswith("@noemail.ojconnect.local"):
+            self.email = None
+        return self
 
 class AddressCreate(BaseModel):
     label: str="Home"
