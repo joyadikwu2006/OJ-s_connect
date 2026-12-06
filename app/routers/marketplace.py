@@ -186,7 +186,7 @@ def checkout(payload:CheckoutCreate,db:Session=Depends(get_db),user=Depends(requ
         if payload.payment_method=="paystack":
             if not settings.paystack_secret_key:
                 db.rollback(); raise HTTPException(503,"Paystack secret key is not configured")
-            response=httpx.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":"Bearer "+settings.paystack_secret_key},json={"email":user.email,"amount":int(order.total*100),"reference":reference,"currency":"NGN","callback_url":settings.base_url+"/api/payments/return/paystack/"+reference},timeout=15)
+            response=httpx.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":"Bearer "+settings.paystack_secret_key},json={"email":(user.email if user.email and not str(user.email).endswith("@noemail.ojconnect.local") else f"order-{reference.lower()}@payments.ojconnect.local"),"amount":int(order.total*100),"reference":reference,"currency":"NGN","callback_url":settings.base_url+"/api/payments/return/paystack/"+reference},timeout=15)
             data=response.json()
             if response.status_code!=200 or not data.get("status"):
                 db.rollback(); raise HTTPException(502,"Could not initialize Paystack payment")
@@ -194,7 +194,7 @@ def checkout(payload:CheckoutCreate,db:Session=Depends(get_db),user=Depends(requ
         else:
             if not settings.flutterwave_secret_key:
                 db.rollback(); raise HTTPException(503,"Flutterwave secret key is not configured")
-            response=httpx.post("https://api.flutterwave.com/v3/payments",headers={"Authorization":"Bearer "+settings.flutterwave_secret_key},json={"tx_ref":reference,"amount":str(order.total),"currency":"NGN","redirect_url":settings.base_url+"/api/payments/return/flutterwave/"+reference,"customer":{"email":user.email,"name":user.full_name}},timeout=15)
+            response=httpx.post("https://api.flutterwave.com/v3/payments",headers={"Authorization":"Bearer "+settings.flutterwave_secret_key},json={"tx_ref":reference,"amount":str(order.total),"currency":"NGN","redirect_url":settings.base_url+"/api/payments/return/flutterwave/"+reference,"customer":{"email":(user.email if user.email and not str(user.email).endswith("@noemail.ojconnect.local") else f"order-{reference.lower()}@payments.ojconnect.local"),"name":user.full_name}},timeout=15)
             data=response.json()
             if response.status_code!=200 or data.get("status")!="success":
                 db.rollback(); raise HTTPException(502,"Could not initialize Flutterwave payment")
