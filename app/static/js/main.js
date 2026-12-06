@@ -270,25 +270,59 @@ if (authApp) {
     });
   });
 
-  // Username hint (client-side format check; no backend availability endpoint)
+  // Username hint + availability check
   const usernameInput = document.querySelector("#signup-username");
   const usernameHint = document.querySelector("#signup-username-hint");
   const usernameError = document.querySelector("#signup-username-error");
-  const validateUsername = () => {
-    if (!usernameInput || !usernameHint) return true;
+  let usernameTimer = null;
+  let usernameAvailable = false;
+  const validateUsernameFormat = () => {
+    if (!usernameInput || !usernameHint) return false;
     const v = usernameInput.value.trim();
     usernameHint.className = "field-hint";
     usernameInput.classList.remove("has-error");
     if (usernameError) usernameError.textContent = "";
+    usernameAvailable = false;
     if (!v) { usernameHint.textContent = "Use letters, numbers, periods, or underscores."; return false; }
     if (v.length < 3) { usernameHint.textContent = "Username must be at least 3 characters."; usernameHint.classList.add("error"); return false; }
     if (!/^[A-Za-z0-9._]+$/.test(v)) { usernameHint.textContent = "Use only letters, numbers, periods, or underscores."; usernameHint.classList.add("error"); return false; }
-    usernameHint.textContent = "Username format looks good.";
-    usernameHint.classList.add("success");
+    usernameHint.textContent = "Checking availability...";
     return true;
   };
-  usernameInput?.addEventListener("input", validateUsername);
-  usernameInput?.addEventListener("blur", validateUsername);
+  const checkUsernameAvailability = async () => {
+    if (!usernameInput || !usernameHint) return false;
+    const v = usernameInput.value.trim();
+    if (!validateUsernameFormat()) return false;
+    try {
+      const data = await API.request(`/api/auth/username-available?username=${encodeURIComponent(v)}`);
+      // Ignore stale response if user typed more
+      if (usernameInput.value.trim() !== v) return false;
+      if (data.available) {
+        usernameHint.textContent = "Username is available.";
+        usernameHint.className = "field-hint success";
+        usernameAvailable = true;
+        return true;
+      }
+      usernameHint.textContent = data.reason || "That username is already taken.";
+      usernameHint.className = "field-hint error";
+      usernameAvailable = false;
+      return false;
+    } catch (err) {
+      if (usernameInput.value.trim() !== v) return false;
+      usernameHint.textContent = "Could not check username right now. You can still submit.";
+      usernameHint.className = "field-hint";
+      // Don't hard-block on transient network issue; server will enforce uniqueness.
+      usernameAvailable = true;
+      return true;
+    }
+  };
+  const validateUsername = () => validateUsernameFormat();
+  usernameInput?.addEventListener("input", () => {
+    validateUsernameFormat();
+    window.clearTimeout(usernameTimer);
+    usernameTimer = window.setTimeout(checkUsernameAvailability, 350);
+  });
+  usernameInput?.addEventListener("blur", () => { window.clearTimeout(usernameTimer); checkUsernameAvailability(); });
 
   // Login submit
   loginForm?.addEventListener("submit", async (event) => {
@@ -302,25 +336,18 @@ if (authApp) {
     if (!password) { setFieldError(loginPw, loginPwError, "Enter your password."); ok = false; }
     if (!ok) { syncLoginButton(); return; }
 
-    // Backend currently authenticates by email. Allow email directly; give clear guidance otherwise.
-    const looksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
-    if (!looksEmail) {
-      setFieldError(loginId, loginIdError, "Please sign in with the email address on your account for now.");
-      setFeedback(loginFeedback, "Mobile number/username sign-in isn't available yet. Use your account email.", "error");
-      return;
-    }
-
     if (loginSubmit) { loginSubmit.disabled = true; loginSubmit.classList.add("is-loading"); }
     const label = loginSubmit?.querySelector(".btn-label");
     if (label) label.textContent = "Logging in...";
     try {
-      const data = await API.request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: identifier.toLowerCase(), password }) });
+      const data = await API.request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifier, password }) });
       localStorage.setItem("oj_token", data.access_token);
       const user = await API.request("/api/auth/me");
       window.location.href = user.role === "admin" ? "/admin" : user.role === "vendor" ? "/vendor" : "/account";
     } catch (error) {
       setFeedback(loginFeedback, error.message || "Could not sign in. Please try again.", "error");
-      setFieldError(loginPw, loginPwError, "Check your password and try again.");
+      setFieldError(loginPw, loginPwError, " ");
+      setFieldError(loginId, loginIdError, "Check your details and try again.");
     } finally {
       if (loginSubmit) { loginSubmit.classList.remove("is-loading"); syncLoginButton(); }
       if (label) label.textContent = "Log in";
@@ -372,15 +399,25 @@ if (authApp) {
     else if (fullName.length < 2) { setFieldError(nameInput, nameError, "Enter your full name."); ok = false; }
 
     if (!username) { setFieldError(usernameInput, usernameError, "Choose a username."); ok = false; }
-    else if (!validateUsername()) { setFieldError(usernameInput, usernameError, "Enter a valid username."); ok = false; }
+    else if (!validateUsernameFormat()) { setFieldError(usernameInput, usernameError, "Enter a valid username."); ok = false; }
+    else if (!usernameAvailable) {
+      // do a last availability check before submit
+      const available = await checkUsernameAvailability();
+      if (!available) { setFieldError(usernameInput, usernameError, usernameHint?.textContent || "That username is not available."); ok = false; }
+    }
 
     if (!ok) return;
 
-    // Backend currently supports email+password+full_name+phone. Map contact accordingly.
-    const payload = { full_name: fullName, password };
-    if (isEmail(contact)) payload.email = contact.toLowerCase();
-    else {
-      payload.phone = contact;
+    // Map contact field (backend currently requires email; phone is stored when provided)
+    const payload = { full_name: fullName, password, username };
+    if (month && day && year) {
+      const iso = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}T00:00:00`;
+      payload.birthday = iso;
+    }
+    if (isEmail(contact)) {
+      payload.email = contact.toLowerCase();
+    } else {
+      payload.phone = contact.replace(/[^\d+]/g, "");
       setFieldError(contactInput, contactError, "Please use an email address to create your account for now (mobile-number signup isn't available yet).");
       setFeedback(signupFeedback, "Account creation currently requires an email address. Mobile number signup is coming soon.", "error");
       return;
@@ -402,12 +439,13 @@ if (authApp) {
           const opt = document.createElement("option"); opt.value = String(d); opt.textContent = String(d); daySel.appendChild(opt);
         }
       }
+      usernameAvailable = false;
       if (usernameHint) { usernameHint.className = "field-hint"; usernameHint.textContent = "Use letters, numbers, periods, or underscores."; }
       setFeedback(signupFeedback, "Account created. You can now log in.", "success");
       showView("login");
-      if (loginId) loginId.value = payload.email;
+      if (loginId) loginId.value = payload.email || payload.phone || "";
       syncLoginButton();
-      setFeedback(loginFeedback, "Account created successfully. Log in with your email and password.", "success");
+      setFeedback(loginFeedback, "Account created successfully. Log in with your email, username, or mobile number.", "success");
     } catch (error) {
       setFeedback(signupFeedback, error.message || "Could not create your account.", "error");
     } finally {

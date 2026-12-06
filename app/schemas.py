@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 from typing import Optional, Literal
 from app.models import Role, VendorStatus, OrderStatus
 
@@ -8,6 +8,8 @@ class UserCreate(BaseModel):
     full_name: str = Field(min_length=2,max_length=120)
     email: EmailStr
     phone: Optional[str] = None
+    username: Optional[str] = Field(default=None, min_length=3, max_length=50, pattern=r'^[A-Za-z0-9._]+$')
+    birthday: Optional[datetime] = None
     password: str = Field(min_length=8,max_length=128)
 
 class Token(BaseModel):
@@ -15,14 +17,24 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 class Login(BaseModel):
-    email: EmailStr
+    identifier: str = Field(min_length=1, max_length=255)
     password: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_email_alias(cls, data):
+        # Backward compat: allow {"email": "...", "password": "..."}
+        if isinstance(data, dict) and "identifier" not in data and "email" in data:
+            data = {**data, "identifier": data.get("email")}
+        return data
 
 class UserOut(BaseModel):
     id: int
     full_name: str
     email: str
     phone: Optional[str]
+    username: Optional[str] = None
+    birthday: Optional[datetime] = None
     role: Role
     is_active: bool
     model_config={"from_attributes":True}
