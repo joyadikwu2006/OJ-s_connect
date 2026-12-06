@@ -463,6 +463,11 @@ body.auth-mode main { min-height: 100vh; }
 .login-links { margin-top:18px; text-align:center; }
 .text-link-btn { border:0; background:transparent; padding:4px; color:#0F172A; font-size:15px; font-weight:500; cursor:pointer; font-family:inherit; }
 .text-link-btn:hover { text-decoration:underline; }
+.reset-panel { margin-top:18px; padding:18px; border:1px solid #DCE1E7; border-radius:16px; background:#F8FAFC; display:flex; flex-direction:column; gap:10px; }
+.reset-panel-title { margin:0; font-size:16px; font-weight:700; color:#0F172A; }
+.reset-panel-sub { margin:0; font-size:13px; line-height:1.6; color:#64748B; }
+.reset-actions { display:flex; gap:10px; }
+.reset-actions .btn-outline-pill { max-width:180px; }
 .auth-divider { margin:24px 0; }
 .auth-divider span { display:block; height:1px; background:#DCE1E7; width:100%; }
 .login-brand-footer { margin:40px 0 0; display:flex; align-items:center; justify-content:center; gap:10px; color:#64748B; font-size:15px; font-weight:500; }

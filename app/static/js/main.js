@@ -165,8 +165,29 @@ if (authApp) {
   document.querySelector("#show-login-btn")?.addEventListener("click", () => { setFeedback(signupFeedback); clearErrors(signupForm); showView("login"); });
   document.querySelector("#back-to-login-btn")?.addEventListener("click", () => { setFeedback(signupFeedback); clearErrors(signupForm); showView("login"); });
 
-  document.querySelector("#forgot-password-btn")?.addEventListener("click", () => {
-    setFeedback(loginFeedback, "Forgot password is coming soon. For now, sign in with your email, username, or mobile number. If you still can't access your account, contact support.", "error");
+  const forgotBtn = document.querySelector("#forgot-password-btn");
+  let forgotOpen = false;
+  const renderForgotPanel = () => {
+    let panel = document.querySelector("#forgot-panel");
+    if (!forgotOpen) { panel?.remove(); return; }
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "forgot-panel";
+      panel.className = "reset-panel";
+      panel.innerHTML = `
+        <p class="reset-panel-title">Reset password</p>
+        <p class="reset-panel-sub">Self-service reset isn't enabled on this deployment yet. Use the account details you registered with (email, username, or mobile number) to sign in. If you need help, contact support.</p>
+        <div class="reset-actions"><button type="button" class="btn-outline-pill" id="forgot-close-btn">Close</button></div>
+      `;
+      forgotBtn?.closest(".login-links")?.insertAdjacentElement("afterend", panel);
+      panel.querySelector("#forgot-close-btn")?.addEventListener("click", () => { forgotOpen = false; renderForgotPanel(); forgotBtn?.focus(); });
+    }
+  };
+  forgotBtn?.addEventListener("click", () => {
+    forgotOpen = !forgotOpen;
+    forgotBtn.setAttribute("aria-expanded", String(forgotOpen));
+    renderForgotPanel();
+    if (forgotOpen) document.querySelector("#forgot-close-btn")?.focus();
   });
   window.addEventListener("hashchange", () => {
     if (window.location.hash === "#signup") showView("signup", { updateHash: false });
