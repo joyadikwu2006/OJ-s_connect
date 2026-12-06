@@ -6,11 +6,17 @@ from app.models import Role, VendorStatus, OrderStatus
 
 class UserCreate(BaseModel):
     full_name: str = Field(min_length=2,max_length=120)
-    email: EmailStr
+    email: Optional[EmailStr] = None
     phone: Optional[str] = None
     username: Optional[str] = Field(default=None, min_length=3, max_length=50, pattern=r'^[A-Za-z0-9._]+$')
     birthday: Optional[datetime] = None
     password: str = Field(min_length=8,max_length=128)
+
+    @model_validator(mode="after")
+    def require_email_or_phone(self):
+        if not (self.email or (self.phone and self.phone.strip())):
+            raise ValueError("Provide an email address or mobile number.")
+        return self
 
 class Token(BaseModel):
     access_token: str

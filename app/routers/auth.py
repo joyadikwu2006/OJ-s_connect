@@ -25,17 +25,27 @@ def _normalize_username(value: str | None) -> str | None:
 
 
 def _create_user(payload: UserCreate, db: Session, role: Role) -> User:
-    email = payload.email.lower().strip()
     username = _normalize_username(payload.username)
     phone = payload.phone.strip() if payload.phone else None
     normalized_phone = _normalize_phone(phone)
+    email = payload.email.lower().strip() if payload.email else None
 
-    if db.query(User).filter(func.lower(User.email) == email).first():
+    if not email and not normalized_phone:
+        raise HTTPException(400, "Provide an email address or mobile number.")
+
+    if email and db.query(User).filter(func.lower(User.email) == email).first():
         raise HTTPException(409, "An account with this email already exists")
     if username and db.query(User).filter(func.lower(User.username) == username).first():
         raise HTTPException(409, "That username is already taken")
     if normalized_phone and db.query(User).filter(User.phone == normalized_phone).first():
         raise HTTPException(409, "An account with this mobile number already exists")
+
+    # Phone-only signup: keep DB email non-null by using a synthetic internal email.
+    if not email:
+        phone_key = normalized_phone.lstrip('+').replace(' ', '')
+        email = f"phone-{phone_key}@noemail.ojconnect.local"
+        if db.query(User).filter(func.lower(User.email) == email).first():
+            raise HTTPException(409, "An account with this mobile number already exists")
 
     user = User(
         full_name=payload.full_name.strip(),

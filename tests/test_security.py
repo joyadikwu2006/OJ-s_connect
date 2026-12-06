@@ -817,3 +817,22 @@ def test_register_accepts_username_birthday_and_username_availability_endpoint()
     avail2 = client.get("/api/auth/username-available", params={"username": "another_name"})
     assert avail2.status_code == 200
     assert avail2.json()["available"] is True
+
+
+def test_register_accepts_phone_only_signup_and_can_login_with_phone():
+    clear_db()
+    payload = {
+        "full_name": "Phone User",
+        "phone": "+2348099990000",
+        "username": "phone_user",
+        "birthday": "2001-01-01T00:00:00",
+        "password": "password123",
+    }
+    res = client.post("/api/auth/register", json=payload)
+    assert res.status_code == 201
+    body = res.json()
+    assert body["phone"] == "+2348099990000"
+    assert body["username"] == "phone_user"
+
+    login = client.post("/api/auth/login", json={"identifier": "+2348099990000", "password": "password123"})
+    assert login.status_code == 200

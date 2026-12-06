@@ -408,7 +408,7 @@ if (authApp) {
 
     if (!ok) return;
 
-    // Map contact field (backend currently requires email; phone is stored when provided)
+    // Map contact field (email or mobile number)
     const payload = { full_name: fullName, password, username };
     if (month && day && year) {
       const iso = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}T00:00:00`;
@@ -418,9 +418,6 @@ if (authApp) {
       payload.email = contact.toLowerCase();
     } else {
       payload.phone = contact.replace(/[^\d+]/g, "");
-      setFieldError(contactInput, contactError, "Please use an email address to create your account for now (mobile-number signup isn't available yet).");
-      setFeedback(signupFeedback, "Account creation currently requires an email address. Mobile number signup is coming soon.", "error");
-      return;
     }
 
     if (signupSubmit) { signupSubmit.disabled = true; signupSubmit.classList.add("is-loading"); }
@@ -443,7 +440,7 @@ if (authApp) {
       if (usernameHint) { usernameHint.className = "field-hint"; usernameHint.textContent = "Use letters, numbers, periods, or underscores."; }
       setFeedback(signupFeedback, "Account created. You can now log in.", "success");
       showView("login");
-      if (loginId) loginId.value = payload.email || payload.phone || "";
+      if (loginId) loginId.value = payload.email || payload.phone || payload.username || "";
       syncLoginButton();
       setFeedback(loginFeedback, "Account created successfully. Log in with your email, username, or mobile number.", "success");
     } catch (error) {
