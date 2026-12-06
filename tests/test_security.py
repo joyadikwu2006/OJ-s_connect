@@ -833,6 +833,7 @@ def test_register_accepts_phone_only_signup_and_can_login_with_phone():
     body = res.json()
     assert body["phone"] == "+2348099990000"
     assert body["username"] == "phone_user"
+    assert body["email"] is None
 
     login = client.post("/api/auth/login", json={"identifier": "+2348099990000", "password": "password123"})
     assert login.status_code == 200

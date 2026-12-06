@@ -37,13 +37,19 @@ class Login(BaseModel):
 class UserOut(BaseModel):
     id: int
     full_name: str
-    email: str
+    email: Optional[str] = None
     phone: Optional[str]
     username: Optional[str] = None
     birthday: Optional[datetime] = None
     role: Role
     is_active: bool
     model_config={"from_attributes":True}
+
+    @model_validator(mode="after")
+    def hide_synthetic_email(self):
+        if self.email and self.email.endswith("@noemail.ojconnect.local"):
+            self.email = None
+        return self
 
 class AddressCreate(BaseModel):
     label: str="Home"
