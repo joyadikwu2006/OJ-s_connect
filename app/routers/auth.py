@@ -157,6 +157,8 @@ def password_reset_request(payload: PasswordResetRequestIn, db: Session = Depend
         db.add(rec)
         db.commit()
         token_out = raw_token if settings.environment.lower() != "production" else None
+        # In production, keep response generic (no account enumeration / no token leak).
+        # A real delivery channel (email/SMS) can be wired to send a link containing the token.
         msg = "If an account matches those details, a reset token was generated." if token_out else "If an account matches those details, password reset instructions were sent."
         return PasswordResetRequestOut(ok=True, message=msg, reset_token=token_out, expires_in_minutes=RESET_TOKEN_MINUTES)
     return PasswordResetRequestOut(

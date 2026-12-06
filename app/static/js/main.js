@@ -177,7 +177,7 @@ if (authApp) {
       panel.className = "reset-panel";
       panel.innerHTML = `
         <p class="reset-panel-title">Reset password</p>
-        <p class="reset-panel-sub">Enter your account email, username, or mobile number. On this preview, a reset token is generated so you can set a new password right away.</p>
+        <p class="reset-panel-sub">Enter your account email, username, or mobile number. If a reset token is issued (preview) or you received one via a reset link, you can set a new password here.</p>
         <div class="field-group">
           <label class="field-label" for="reset-identifier">Mobile number, username or email</label>
           <input class="field-input" id="reset-identifier" type="text" autocomplete="username" placeholder=" " />
@@ -271,12 +271,42 @@ if (authApp) {
       });
     }
   };
-  forgotBtn?.addEventListener("click", () => {
-    forgotOpen = !forgotOpen;
-    forgotBtn.setAttribute("aria-expanded", String(forgotOpen));
+  const openForgotPanel = (prefillToken = "") => {
+    forgotOpen = true;
+    forgotBtn?.setAttribute("aria-expanded", "true");
     renderForgotPanel();
-    if (forgotOpen) document.querySelector("#reset-identifier")?.focus();
+    if (prefillToken) {
+      const tokenInput = document.querySelector("#reset-token");
+      const confirmWrap = document.querySelector("#reset-confirm-wrap");
+      if (confirmWrap) confirmWrap.hidden = false;
+      if (tokenInput) tokenInput.value = prefillToken;
+      resetTokenCache = prefillToken;
+      const rf = document.querySelector("#reset-feedback");
+      if (rf) { rf.className = "form-feedback is-success"; rf.textContent = "Reset token detected. Choose a new password."; }
+      document.querySelector("#reset-new-password")?.focus();
+    } else {
+      document.querySelector("#reset-identifier")?.focus();
+    }
+  };
+
+  forgotBtn?.addEventListener("click", () => {
+    if (forgotOpen) {
+      forgotOpen = false;
+      forgotBtn.setAttribute("aria-expanded", "false");
+      renderForgotPanel();
+      return;
+    }
+    openForgotPanel();
   });
+
+  // Support reset links like /login?reset_token=... or /login#reset-token=...
+  const params = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const urlResetToken = (params.get("reset_token") || hashParams.get("reset-token") || "").trim();
+  if (urlResetToken) {
+    showView("login", { focus: false, updateHash: false });
+    openForgotPanel(urlResetToken);
+  }
 
   window.addEventListener("hashchange", () => {
     if (window.location.hash === "#signup") showView("signup", { updateHash: false });
