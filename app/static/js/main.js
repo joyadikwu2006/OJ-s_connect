@@ -166,7 +166,7 @@ if (authApp) {
   document.querySelector("#back-to-login-btn")?.addEventListener("click", () => { setFeedback(signupFeedback); clearErrors(signupForm); showView("login"); });
 
   document.querySelector("#forgot-password-btn")?.addEventListener("click", () => {
-    setFeedback(loginFeedback, "Password reset isn't available here yet. Please contact support or sign in with your email account.", "error");
+    setFeedback(loginFeedback, "Forgot password is coming soon. For now, sign in with your email, username, or mobile number. If you still can't access your account, contact support.", "error");
   });
   window.addEventListener("hashchange", () => {
     if (window.location.hash === "#signup") showView("signup", { updateHash: false });
