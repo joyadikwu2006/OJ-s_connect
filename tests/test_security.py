@@ -837,3 +837,27 @@ def test_register_accepts_phone_only_signup_and_can_login_with_phone():
 
     login = client.post("/api/auth/login", json={"identifier": "+2348099990000", "password": "password123"})
     assert login.status_code == 200
+
+def test_password_reset_request_and_confirm_allows_new_login():
+    clear_db()
+    db = TestingSession()
+    user = User(full_name="Reset User", email="reset@example.com", username="reset_user", role=Role.CUSTOMER, hashed_password=hash_password("oldpassword123"))
+    db.add(user); db.commit(); db.close()
+
+    req = client.post("/api/auth/password-reset/request", json={"identifier": "reset_user"})
+    assert req.status_code == 200
+    body = req.json()
+    assert body["ok"] is True
+    assert body["reset_token"]  # non-production preview returns token
+
+    bad = client.post("/api/auth/password-reset/confirm", json={"token": "wrong-token-value-123456", "new_password": "newpassword123"})
+    assert bad.status_code == 400
+
+    confirm = client.post("/api/auth/password-reset/confirm", json={"token": body["reset_token"], "new_password": "newpassword123"})
+    assert confirm.status_code == 200
+
+    old_login = client.post("/api/auth/login", json={"identifier": "reset_user", "password": "oldpassword123"})
+    assert old_login.status_code == 401
+    new_login = client.post("/api/auth/login", json={"identifier": "reset_user", "password": "newpassword123"})
+    assert new_login.status_code == 200
+

@@ -34,6 +34,20 @@ class Login(BaseModel):
             data = {**data, "identifier": data.get("email")}
         return data
 
+class PasswordResetRequestIn(BaseModel):
+    identifier: str = Field(min_length=1, max_length=255)
+
+class PasswordResetRequestOut(BaseModel):
+    ok: bool
+    message: str
+    reset_token: Optional[str] = None
+    expires_in_minutes: int = 30
+
+class PasswordResetConfirmIn(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class UserOut(BaseModel):
     id: int
     full_name: str

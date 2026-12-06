@@ -167,6 +167,7 @@ if (authApp) {
 
   const forgotBtn = document.querySelector("#forgot-password-btn");
   let forgotOpen = false;
+  let resetTokenCache = "";
   const renderForgotPanel = () => {
     let panel = document.querySelector("#forgot-panel");
     if (!forgotOpen) { panel?.remove(); return; }
@@ -176,19 +177,107 @@ if (authApp) {
       panel.className = "reset-panel";
       panel.innerHTML = `
         <p class="reset-panel-title">Reset password</p>
-        <p class="reset-panel-sub">Self-service reset isn't enabled on this deployment yet. Use the account details you registered with (email, username, or mobile number) to sign in. If you need help, contact support.</p>
-        <div class="reset-actions"><button type="button" class="btn-outline-pill" id="forgot-close-btn">Close</button></div>
+        <p class="reset-panel-sub">Enter your account email, username, or mobile number. On this preview, a reset token is generated so you can set a new password right away.</p>
+        <div class="field-group">
+          <label class="field-label" for="reset-identifier">Mobile number, username or email</label>
+          <input class="field-input" id="reset-identifier" type="text" autocomplete="username" placeholder=" " />
+          <p class="field-error" id="reset-identifier-error" aria-live="polite"></p>
+        </div>
+        <div class="reset-actions">
+          <button type="button" class="btn-primary-pill" id="reset-request-btn"><span class="btn-label">Get reset token</span></button>
+          <button type="button" class="btn-outline-pill" id="forgot-close-btn">Close</button>
+        </div>
+        <div id="reset-confirm-wrap" class="reset-confirm-wrap" hidden>
+          <div class="field-group">
+            <label class="field-label" for="reset-token">Reset token</label>
+            <input class="field-input" id="reset-token" type="text" autocomplete="one-time-code" placeholder=" " />
+            <p class="field-error" id="reset-token-error" aria-live="polite"></p>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="reset-new-password">New password</label>
+            <div class="input-password-wrap">
+              <input class="field-input" id="reset-new-password" type="password" autocomplete="new-password" placeholder=" " />
+              <button type="button" class="password-toggle" id="reset-password-toggle" aria-label="Show password" aria-pressed="false">
+                <svg class="eye-icon eye-show" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7Zm0 11.5A4.5 4.5 0 1 1 16.5 12 4.5 4.5 0 0 1 12 16.5Zm0-7.2A2.7 2.7 0 1 0 14.7 12 2.7 2.7 0 0 0 12 9.3Z"/></svg>
+                <svg class="eye-icon eye-hide" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.3 2 2 3.3l2.3 2.3C2.5 6.8 1.3 8.6.8 12c1.1 3.6 5.6 7 11.2 7 2 0 3.8-.4 5.4-1.1l3.3 3.3 1.3-1.3L3.3 2Zm8.7 14c-4.1 0-7.4-2.2-8.7-4 .6-.9 1.8-2 3.4-2.8l1.8 1.8a4.5 4.5 0 0 0 6.2 6.2l1.2 1.2c-1.2.4-2.5.6-3.9.6Zm9.8-4c-.5.8-1.3 1.7-2.4 2.5l-1.4-1.4c.8-.6 1.4-1.3 1.7-1.9-.9-1.8-4.1-4.2-8.5-4.2-.6 0-1.2.1-1.8.2L7.7 5.5c1.3-.3 2.7-.5 4.3-.5 5.6 0 10.1 3.4 11.2 7-.2.7-.7 1.7-1.4 2Z"/><path d="m10 8.4 5.6 5.6A4.5 4.5 0 0 0 10 8.4Z"/></svg>
+              </button>
+            </div>
+            <p class="field-error" id="reset-new-password-error" aria-live="polite"></p>
+          </div>
+          <div class="reset-actions">
+            <button type="button" class="btn-primary-pill" id="reset-confirm-btn"><span class="btn-label">Set new password</span></button>
+          </div>
+        </div>
+        <p class="form-feedback" id="reset-feedback" role="status" aria-live="polite"></p>
       `;
       forgotBtn?.closest(".login-links")?.insertAdjacentElement("afterend", panel);
-      panel.querySelector("#forgot-close-btn")?.addEventListener("click", () => { forgotOpen = false; renderForgotPanel(); forgotBtn?.focus(); });
+      panel.querySelector("#forgot-close-btn")?.addEventListener("click", () => { forgotOpen = false; resetTokenCache = ""; renderForgotPanel(); forgotBtn?.focus(); });
+      bindPasswordToggle("reset-password-toggle", "reset-new-password");
+
+      const resetId = panel.querySelector("#reset-identifier");
+      const resetIdErr = panel.querySelector("#reset-identifier-error");
+      const resetToken = panel.querySelector("#reset-token");
+      const resetTokenErr = panel.querySelector("#reset-token-error");
+      const resetPw = panel.querySelector("#reset-new-password");
+      const resetPwErr = panel.querySelector("#reset-new-password-error");
+      const resetFeedback = panel.querySelector("#reset-feedback");
+      const reqBtn = panel.querySelector("#reset-request-btn");
+      const confirmWrap = panel.querySelector("#reset-confirm-wrap");
+      const confirmBtn = panel.querySelector("#reset-confirm-btn");
+
+      reqBtn?.addEventListener("click", async () => {
+        setFeedback(resetFeedback); setFieldError(resetId, resetIdErr, ""); setFieldError(resetToken, resetTokenErr, "");
+        const identifier = resetId?.value.trim() || "";
+        if (!identifier) { setFieldError(resetId, resetIdErr, "Enter your email, username, or mobile number."); return; }
+        reqBtn.disabled = true; reqBtn.classList.add("is-loading"); reqBtn.querySelector(".btn-label").textContent = "Generating...";
+        try {
+          const res = await API.request("/api/auth/password-reset/request", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ identifier }) });
+          confirmWrap.hidden = false;
+          if (res?.reset_token) {
+            resetTokenCache = res.reset_token;
+            resetToken.value = res.reset_token;
+            setFeedback(resetFeedback, "Reset token generated. Set your new password below.", "success");
+          } else {
+            setFeedback(resetFeedback, res?.message || "If the account exists, reset instructions were sent.", "success");
+          }
+          resetPw?.focus();
+        } catch (error) {
+          setFeedback(resetFeedback, error.message || "Could not start password reset.", "error");
+        } finally {
+          reqBtn.disabled = false; reqBtn.classList.remove("is-loading"); reqBtn.querySelector(".btn-label").textContent = "Get reset token";
+        }
+      });
+
+      confirmBtn?.addEventListener("click", async () => {
+        setFeedback(resetFeedback); setFieldError(resetToken, resetTokenErr, ""); setFieldError(resetPw, resetPwErr, "");
+        const token = (resetToken?.value || resetTokenCache || "").trim();
+        const newPassword = resetPw?.value || "";
+        let ok = true;
+        if (!token) { setFieldError(resetToken, resetTokenErr, "Enter the reset token."); ok = false; }
+        if (!newPassword || newPassword.length < 8) { setFieldError(resetPw, resetPwErr, "Password must be at least 8 characters."); ok = false; }
+        if (!ok) return;
+        confirmBtn.disabled = true; confirmBtn.classList.add("is-loading"); confirmBtn.querySelector(".btn-label").textContent = "Saving...";
+        try {
+          await API.request("/api/auth/password-reset/confirm", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ token, new_password: newPassword }) });
+          setFeedback(resetFeedback, "Password updated. You can now log in with your new password.", "success");
+          if (loginId && resetId?.value) loginId.value = resetId.value.trim();
+          if (loginPw) loginPw.value = newPassword;
+          syncLoginButton();
+        } catch (error) {
+          setFeedback(resetFeedback, error.message || "Could not reset password.", "error");
+        } finally {
+          confirmBtn.disabled = false; confirmBtn.classList.remove("is-loading"); confirmBtn.querySelector(".btn-label").textContent = "Set new password";
+        }
+      });
     }
   };
   forgotBtn?.addEventListener("click", () => {
     forgotOpen = !forgotOpen;
     forgotBtn.setAttribute("aria-expanded", String(forgotOpen));
     renderForgotPanel();
-    if (forgotOpen) document.querySelector("#forgot-close-btn")?.focus();
+    if (forgotOpen) document.querySelector("#reset-identifier")?.focus();
   });
+
   window.addEventListener("hashchange", () => {
     if (window.location.hash === "#signup") showView("signup", { updateHash: false });
     if (window.location.hash === "#login") showView("login", { updateHash: false });
