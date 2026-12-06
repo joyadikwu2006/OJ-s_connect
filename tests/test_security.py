@@ -849,6 +849,7 @@ def test_password_reset_request_and_confirm_allows_new_login():
     body = req.json()
     assert body["ok"] is True
     assert body["reset_token"]  # non-production preview returns token
+    assert body["reset_link"] and "reset_token=" in body["reset_link"]
 
     bad = client.post("/api/auth/password-reset/confirm", json={"token": "wrong-token-value-123456", "new_password": "newpassword123"})
     assert bad.status_code == 400

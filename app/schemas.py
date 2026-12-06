@@ -41,6 +41,7 @@ class PasswordResetRequestOut(BaseModel):
     ok: bool
     message: str
     reset_token: Optional[str] = None
+    reset_link: Optional[str] = None
     expires_in_minutes: int = 30
 
 class PasswordResetConfirmIn(BaseModel):

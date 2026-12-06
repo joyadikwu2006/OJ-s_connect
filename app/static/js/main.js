@@ -236,7 +236,8 @@ if (authApp) {
           if (res?.reset_token) {
             resetTokenCache = res.reset_token;
             resetToken.value = res.reset_token;
-            setFeedback(resetFeedback, "Reset token generated. Set your new password below.", "success");
+            const link = res.reset_link ? ` Reset link: ${res.reset_link}` : "";
+            setFeedback(resetFeedback, "Reset token generated. Set your new password below." + link, "success");
           } else {
             setFeedback(resetFeedback, res?.message || "If the account exists, reset instructions were sent.", "success");
           }
