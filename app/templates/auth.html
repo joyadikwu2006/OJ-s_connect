@@ -1,77 +1,218 @@
 {% extends "base.html" %}
-{% block title %}Account access | OJ's Connect{% endblock %}
+{% block title %}Log in or sign up | OJ's_Connect{% endblock %}
 {% block content %}
-<section class="auth-shell">
-  <div class="auth-shell-inner">
-    <div class="auth-intro">
-      <p class="eyebrow dark">Your marketplace account</p>
-      <h1>Welcome to OJ's Connect</h1>
-      <p class="auth-intro-text">Sign in to shop and track orders, or create a new account to start buying or selling.</p>
-      <div class="auth-mobile-switch" role="tablist" aria-label="Account access options">
-        <button type="button" class="active" data-auth-tab="login" aria-controls="login-card" aria-selected="true">Sign in</button>
-        <button type="button" data-auth-tab="register" aria-controls="register-card" aria-selected="false">Create account</button>
+<div class="auth-app" id="auth-app" data-initial-view="{{ 'signup' if request.url.path == '/register' else 'login' }}">
+  <!-- LOGIN VIEW -->
+  <section class="auth-view auth-view-login is-active" id="login-view" aria-labelledby="login-heading">
+    <div class="login-split">
+      <div class="login-showcase" aria-hidden="true">
+        <div class="login-showcase-inner">
+          <div class="auth-brand-mark">
+            <span class="auth-brand-icon">OJ</span>
+            <span class="auth-brand-name">OJ's_Connect</span>
+          </div>
+
+          <div class="showcase-copy">
+            <p class="showcase-eyebrow">Connect with people who matter</p>
+            <h1 class="showcase-headline">
+              See everyday
+              <span class="gradient-text">moments from your</span>
+              <span class="gradient-text">close friends.</span>
+            </h1>
+            <p class="showcase-subtext">Discover local businesses, share updates, and stay close to your community on OJ's_Connect.</p>
+          </div>
+
+          <div class="showcase-collage">
+            <div class="collage-card collage-card-main">
+              <div class="collage-photo collage-photo-a">
+                <div class="photo-inner photo-sunset">
+                  <span class="photo-label">Weekend market</span>
+                </div>
+              </div>
+              <div class="collage-photo collage-photo-b">
+                <div class="photo-inner photo-city">
+                  <span class="photo-label">New arrivals</span>
+                </div>
+              </div>
+              <div class="collage-photo collage-photo-c">
+                <div class="photo-inner photo-cafe">
+                  <span class="photo-label">Community moments</span>
+                </div>
+              </div>
+              <div class="floating-badge badge-heart"><span class="badge-emoji">❤</span></div>
+              <div class="floating-badge badge-star"><span class="badge-emoji">✦</span></div>
+              <div class="floating-badge badge-chat"><span class="badge-emoji">💬</span><span class="badge-count">24</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="login-panel">
+        <div class="login-panel-inner">
+          <div class="login-form-wrap">
+            <p class="mobile-brand">
+              <span class="auth-brand-icon">OJ</span>
+              <span class="auth-brand-name">OJ's_Connect</span>
+            </p>
+            <h2 class="login-heading" id="login-heading">Log into OJ's_Connect</h2>
+
+            <form id="login-form" class="auth-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="login-identifier">Mobile number, username or email</label>
+                <input class="field-input" id="login-identifier" name="identifier" type="text" autocomplete="username" placeholder=" " required>
+                <p class="field-error" id="login-identifier-error" aria-live="polite"></p>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="login-password">Password</label>
+                <div class="input-password-wrap">
+                  <input class="field-input" id="login-password" name="password" type="password" autocomplete="current-password" placeholder=" " required>
+                  <button type="button" class="password-toggle" id="login-password-toggle" aria-label="Show password" aria-pressed="false">
+                    <svg class="eye-icon eye-show" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7Zm0 11.5A4.5 4.5 0 1 1 16.5 12 4.5 4.5 0 0 1 12 16.5Zm0-7.2A2.7 2.7 0 1 0 14.7 12 2.7 2.7 0 0 0 12 9.3Z"/></svg>
+                    <svg class="eye-icon eye-hide" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.3 2 2 3.3l2.3 2.3C2.5 6.8 1.3 8.6.8 12c1.1 3.6 5.6 7 11.2 7 2 0 3.8-.4 5.4-1.1l3.3 3.3 1.3-1.3L3.3 2Zm8.7 14c-4.1 0-7.4-2.2-8.7-4 .6-.9 1.8-2 3.4-2.8l1.8 1.8a4.5 4.5 0 0 0 6.2 6.2l1.2 1.2c-1.2.4-2.5.6-3.9.6Zm9.8-4c-.5.8-1.3 1.7-2.4 2.5l-1.4-1.4c.8-.6 1.4-1.3 1.7-1.9-.9-1.8-4.1-4.2-8.5-4.2-.6 0-1.2.1-1.8.2L7.7 5.5c1.3-.3 2.7-.5 4.3-.5 5.6 0 10.1 3.4 11.2 7-.2.7-.7 1.7-1.4 2Z"/><path d="m10 8.4 5.6 5.6A4.5 4.5 0 0 0 10 8.4Z"/></svg>
+                  </button>
+                </div>
+                <p class="field-error" id="login-password-error" aria-live="polite"></p>
+              </div>
+
+              <p class="form-feedback" id="login-feedback" role="status" aria-live="polite"></p>
+
+              <button type="submit" class="btn-primary-pill" id="login-submit" disabled aria-disabled="true">
+                <span class="btn-label">Log in</span>
+              </button>
+            </form>
+
+            <div class="login-links">
+              <button type="button" class="text-link-btn" id="forgot-password-btn">Forgot password?</button>
+            </div>
+
+            <div class="auth-divider" aria-hidden="true"><span></span></div>
+
+            <button type="button" class="btn-outline-pill" id="show-signup-btn">Create new account</button>
+
+            <p class="login-brand-footer">
+              <span class="footer-brand-mark">OJ</span>
+              <span>OJ's_Connect</span>
+            </p>
+          </div>
+        </div>
       </div>
     </div>
+  </section>
 
-    <div class="auth-cards">
-      <article class="auth-card" id="login-card" data-auth-card="login">
-        <div class="auth-card-header">
-          <span class="auth-card-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5Z"/></svg>
-          </span>
-          <div>
-            <p class="auth-card-kicker">Already have an account?</p>
-            <h2>Sign in</h2>
-            <p class="auth-card-sub">Access your cart, orders, and dashboard.</p>
-          </div>
-        </div>
-        <form id="login-form" class="auth-form">
-          <label for="login-email">Email address
-            <input id="login-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" inputmode="email">
-          </label>
-          <label for="login-password">Password
-            <input id="login-password" name="password" type="password" required minlength="8" autocomplete="current-password" placeholder="Enter your password">
-          </label>
-          <button class="button button-primary full-width" type="submit">Sign in</button>
-          <p id="login-message" class="form-message" role="status" aria-live="polite"></p>
-        </form>
-      </article>
+  <!-- SIGNUP VIEW -->
+  <section class="auth-view auth-view-signup" id="signup-view" aria-labelledby="signup-heading" hidden>
+    <div class="signup-page">
+      <div class="signup-topbar">
+        <button type="button" class="back-arrow-btn" id="back-to-login-btn" aria-label="Back to log in">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11H7.83l4.58-4.59L11 5l-7 7 7 7 1.41-1.41L7.83 13H20v-2Z"/></svg>
+        </button>
+      </div>
 
-      <article class="auth-card" id="register-card" data-auth-card="register">
-        <div class="auth-card-header">
-          <span class="auth-card-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M15 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4ZM6 8V6H4v2H2v2h2v2h2v-2h2V8Zm9 6c-3.33 0-6 1.79-6 4v2h12v-2c0-2.21-2.67-4-6-4Z"/></svg>
-          </span>
-          <div>
-            <p class="auth-card-kicker">New to OJ's Connect?</p>
-            <h2>Create account</h2>
-            <p class="auth-card-sub">Set up a customer or vendor account in minutes.</p>
+      <div class="signup-container">
+        <div class="signup-header">
+          <div class="auth-brand-mark centered">
+            <span class="auth-brand-icon">OJ</span>
+            <span class="auth-brand-name">OJ's_Connect</span>
           </div>
+          <h1 class="signup-heading" id="signup-heading">Get started on OJ's_Connect</h1>
+          <p class="signup-subtitle">An OJ's_Connect account lets you access features across the platform easily and securely.</p>
         </div>
-        <form id="register-form" class="auth-form">
-          <label for="register-full-name">Full name
-            <input id="register-full-name" name="full_name" required minlength="2" autocomplete="name" placeholder="Your full name">
-          </label>
-          <label for="register-email">Email address
-            <input id="register-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" inputmode="email">
-          </label>
-          <label for="register-phone">Phone number <span class="field-optional">(optional)</span>
-            <input id="register-phone" name="phone" type="tel" autocomplete="tel" placeholder="e.g. 0801 234 5678" inputmode="tel">
-          </label>
-          <label for="register-password">Password
-            <input id="register-password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
-          </label>
-          <label for="register-account-type">Account type
-            <select id="register-account-type" name="account_type">
-              <option value="customer">Customer</option>
-              <option value="vendor">Vendor / business</option>
-            </select>
-          </label>
-          <button class="button button-primary full-width" type="submit">Create account</button>
-          <p id="register-message" class="form-message" role="status" aria-live="polite"></p>
-        </form>
-      </article>
+
+        <form id="signup-form" class="auth-form signup-form" novalidate>
+          <div class="field-group">
+            <label class="field-label" for="signup-contact">Mobile number or email</label>
+            <input class="field-input" id="signup-contact" name="contact" type="text" autocomplete="email" placeholder=" " required>
+            <p class="field-helper">You may receive notifications from us. <button type="button" class="inline-link-btn" id="contact-info-btn">Learn why we ask for your contact information</button></p>
+            <p class="field-error" id="signup-contact-error" aria-live="polite"></p>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="signup-password">Password</label>
+            <div class="input-password-wrap">
+              <input class="field-input" id="signup-password" name="password" type="password" autocomplete="new-password" placeholder=" " required>
+              <button type="button" class="password-toggle" id="signup-password-toggle" aria-label="Show password" aria-pressed="false">
+                <svg class="eye-icon eye-show" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7Zm0 11.5A4.5 4.5 0 1 1 16.5 12 4.5 4.5 0 0 1 12 16.5Zm0-7.2A2.7 2.7 0 1 0 14.7 12 2.7 2.7 0 0 0 12 9.3Z"/></svg>
+                <svg class="eye-icon eye-hide" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.3 2 2 3.3l2.3 2.3C2.5 6.8 1.3 8.6.8 12c1.1 3.6 5.6 7 11.2 7 2 0 3.8-.4 5.4-1.1l3.3 3.3 1.3-1.3L3.3 2Zm8.7 14c-4.1 0-7.4-2.2-8.7-4 .6-.9 1.8-2 3.4-2.8l1.8 1.8a4.5 4.5 0 0 0 6.2 6.2l1.2 1.2c-1.2.4-2.5.6-3.9.6Zm9.8-4c-.5.8-1.3 1.7-2.4 2.5l-1.4-1.4c.8-.6 1.4-1.3 1.7-1.9-.9-1.8-4.1-4.2-8.5-4.2-.6 0-1.2.1-1.8.2L7.7 5.5c1.3-.3 2.7-.5 4.3-.5 5.6 0 10.1 3.4 11.2 7-.2.7-.7 1.7-1.4 2Z"/><path d="m10 8.4 5.6 5.6A4.5 4.5 0 0 0 10 8.4Z"/></svg>
+                  </button>
+                </div>
+                <p class="field-error" id="signup-password-error" aria-live="polite"></p>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <span class="field-label" id="birthday-label">Birthday</span>
+                  <button type="button" class="help-icon-btn" id="birthday-help-btn" aria-label="Why we ask for your birthday" aria-expanded="false" aria-controls="birthday-tooltip">?</button>
+                </div>
+                <div class="birthday-grid">
+                  <div class="select-wrap">
+                    <label class="sr-only" for="birth-month">Month</label>
+                    <select class="field-input field-select" id="birth-month" name="birth_month" aria-labelledby="birthday-label">
+                      <option value="">Month</option>
+                    </select>
+                  </div>
+                  <div class="select-wrap">
+                    <label class="sr-only" for="birth-day">Day</label>
+                    <select class="field-input field-select" id="birth-day" name="birth_day" aria-labelledby="birthday-label">
+                      <option value="">Day</option>
+                    </select>
+                  </div>
+                  <div class="select-wrap">
+                    <label class="sr-only" for="birth-year">Year</label>
+                    <select class="field-input field-select" id="birth-year" name="birth_year" aria-labelledby="birthday-label">
+                      <option value="">Year</option>
+                    </select>
+                  </div>
+                </div>
+                <p class="field-tooltip" id="birthday-tooltip" role="status">Providing your birthday helps make sure you get the right OJ's_Connect experience for your age.</p>
+                <p class="field-error" id="signup-birthday-error" aria-live="polite"></p>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="signup-name">Full name</label>
+                <input class="field-input" id="signup-name" name="full_name" type="text" autocomplete="name" placeholder=" " required>
+                <p class="field-error" id="signup-name-error" aria-live="polite"></p>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="signup-username">Username</label>
+                <input class="field-input" id="signup-username" name="username" type="text" autocomplete="username" placeholder=" " required>
+                <p class="field-hint" id="signup-username-hint">Use letters, numbers, periods, or underscores.</p>
+                <p class="field-error" id="signup-username-error" aria-live="polite"></p>
+              </div>
+
+              <div class="signup-legal">
+                <p>People who use our service may have uploaded your contact information to OJ's_Connect. <a href="#" class="inline-link" data-placeholder-link="learn-more">Learn more</a>.</p>
+                <p>By tapping Submit, you agree to create an OJ's_Connect account and to our <a href="#" class="inline-link" data-placeholder-link="terms">Terms</a>, <a href="#" class="inline-link" data-placeholder-link="privacy">Privacy Policy</a> and <a href="#" class="inline-link" data-placeholder-link="cookies">Cookies Policy</a>.</p>
+              </div>
+
+              <p class="form-feedback" id="signup-feedback" role="status" aria-live="polite"></p>
+
+              <button type="submit" class="btn-primary-pill" id="signup-submit">
+                <span class="btn-label">Submit</span>
+              </button>
+
+              <button type="button" class="btn-outline-pill" id="show-login-btn">I already have an account</button>
+            </form>
+          </div>
+
+          <footer class="signup-footer">
+            <nav class="signup-footer-links" aria-label="Footer links">
+              <a href="#" data-placeholder-link="footer">About</a>
+              <a href="#" data-placeholder-link="footer">Blog</a>
+              <a href="#" data-placeholder-link="footer">Help</a>
+              <a href="#" data-placeholder-link="footer">API</a>
+              <a href="#" data-placeholder-link="footer">Privacy</a>
+              <a href="#" data-placeholder-link="footer">Terms</a>
+              <a href="#" data-placeholder-link="footer">Locations</a>
+              <a href="#" data-placeholder-link="footer">OJ's_Connect Lite</a>
+              <a href="#" data-placeholder-link="footer">Contact Uploading &amp; Non-Users</a>
+            </nav>
+            <p class="signup-footer-copy">&copy; 2026 OJ's_Connect</p>
+          </footer>
+        </div>
+      </div>
     </div>
-  </div>
-</section>
+  </section>
+</div>
 {% endblock %}
